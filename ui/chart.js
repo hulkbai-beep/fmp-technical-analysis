@@ -705,6 +705,7 @@
       return i < 0 ? cx(n - 1) + (di - last.di) / 5 * slot : i ? cx(i) : cx(0) - (bars[0].di - di) / 5 * slot;
     };
     let labels = "";
+    const used = [];                                  // labels placed in the plot: [centre, baseline, width]
 
     // Fibonacci: the leg (dotted) and its retracements and extensions, from the leg's start to the right edge
     if (on("fib") && prep.fib) {
@@ -714,36 +715,42 @@
         if (!inMain(l.price) || x0 >= PW) continue;
         const yy = Math.round(y(l.price)) + 0.5;
         lineSvg += `<line x1="${x0.toFixed(1)}" x2="${PW}" y1="${yy}" y2="${yy}" stroke="var(--fib)" stroke-width="1" stroke-dasharray="7 4" opacity="${l.reached ? ".5" : ".9"}"><title>${esc(t("fib_line", pct(l.ratio), fmtPx(l.price)))}</title></line>`;
-        labels += `<text class="fib halo" x="${(x0 + 2).toFixed(1)}" y="${yy - 3}">${pct(l.ratio)}</text>`;
+        // the ratio sits at the leg's start, but left of the area after the last candle
+        const wl = measure(pct(l.ratio), 10, 650), lx = Math.max(0, Math.min(x0 + 2, CW - wl - 3));
+        labels += `<text class="fib halo" x="${lx.toFixed(1)}" y="${yy - 3}">${pct(l.ratio)}</text>`;
+        used.push([lx + wl / 2, yy - 3, wl]);
       }
     }
 
     // classic patterns: the swings (a flag's pole) thin, the neckline / sides / channel solid up to the break, where an
     // arrow points the way it broke; finished ones are paler than those forming or still open
-    {
-      const used = [];
-      for (const q of prep.cps.filter(x => on(x.older ? "patterns_old" : "patterns"))) {
-        const live = !q.status || q.status === "open", op = live ? 1 : 0.55, end = q.segs[0][1];
-        if (xOf(end[0]) < 0 || xOf(q.pts[0][0]) > PW) continue;
-        const pt = ([i, v]) => `${xOf(i).toFixed(1)},${y(v).toFixed(1)}`;
-        const tip = cpTitle(q);
-        lineSvg += `<g opacity="${op}"><title>${esc(tip)}</title><polyline points="${q.pts.map(pt).join(" ")}" fill="none" stroke="var(--cp)" stroke-width="1" stroke-dasharray="2 3"/>` +
-          q.segs.map(l => `<polyline points="${l.map(pt).join(" ")}" fill="none" stroke="var(--cp)" stroke-width="1.8"/>`).join("") + "</g>";
-        if (q.bias && q.status) {
-          const [bi] = end, up = q.bias > 0, b = prep.daily[bi], xb = xOf(bi), yb = up ? y(b.l) + 5 : y(b.h) - 5, dy = up ? 8 : -8;
-          if (inMain(b.c)) labels += `<path d="M${xb.toFixed(1)},${yb.toFixed(1)}l5,${dy}h-10z" fill="var(${up ? "--up" : "--down"})" stroke="var(--card)" opacity="${op}"><title>${esc(tip)}</title></path>`;
-        }
-        // the name: over the pattern, or under it for bottoms and bear flags; it steps away from names already placed
-        const below = q.kind === "hs_bottom" || q.kind === "bear_flag";
-        const ext = [...q.pts, ...q.segs.flat()].reduce((a, c) => (below ? c[1] < a[1] : c[1] > a[1]) ? c : a);
-        const name = cpName(q), w = measure(name, 11, 650);
-        const tx = Math.max(w / 2 + 2, Math.min(CW - w / 2 - 2, xOf(ext[0])));
-        let ty = y(ext[1]) + (below ? 16 : -8);
-        for (let k = 0; k < 4 && used.some(([ux, uy, uw]) => Math.abs(ux - tx) < (uw + w) / 2 + 4 && Math.abs(uy - ty) < 13); k++) ty += below ? 13 : -13;
-        ty = Math.max(top + 10, Math.min(top + HM - 4, ty));
-        used.push([tx, ty, w]);
-        labels += `<text class="cp halo" x="${tx.toFixed(1)}" y="${ty.toFixed(1)}" text-anchor="middle" opacity="${live ? 1 : 0.7}"><title>${esc(tip)}</title>${esc(name)}</text>`;
+    const live = q => !q.status || q.status === "open";
+    const cps = prep.cps.filter(q => on(q.older ? "patterns_old" : "patterns") && xOf(q.segs[0][1][0]) >= 0 && xOf(q.pts[0][0]) <= PW);
+    for (const q of cps) {
+      const op = live(q) ? 1 : 0.55, end = q.segs[0][1];
+      const pt = ([i, v]) => `${xOf(i).toFixed(1)},${y(v).toFixed(1)}`;
+      const tip = cpTitle(q);
+      lineSvg += `<g opacity="${op}"><title>${esc(tip)}</title><polyline points="${q.pts.map(pt).join(" ")}" fill="none" stroke="var(--cp)" stroke-width="1" stroke-dasharray="2 3"/>` +
+        q.segs.map(l => `<polyline points="${l.map(pt).join(" ")}" fill="none" stroke="var(--cp)" stroke-width="1.8"/>`).join("") + "</g>";
+      if (q.bias && q.status) {
+        const [bi] = end, up = q.bias > 0, b = prep.daily[bi], xb = xOf(bi), yb = up ? y(b.l) + 5 : y(b.h) - 5, dy = up ? 8 : -8;
+        if (inMain(b.c)) labels += `<path d="M${xb.toFixed(1)},${yb.toFixed(1)}l5,${dy}h-10z" fill="var(${up ? "--up" : "--down"})" stroke="var(--card)" opacity="${op}"><title>${esc(tip)}</title></path>`;
       }
+    }
+    // their names, the latest pattern first: over the pattern, or under it for bottoms and bear flags. A name steps away
+    // from the labels already placed, or back over the pattern at the edge of the panel; one without room is left out
+    // (the card lists every pattern)
+    for (const q of [...cps].reverse()) {
+      const below = q.kind === "hs_bottom" || q.kind === "bear_flag";
+      const ext = [...q.pts, ...q.segs.flat()].reduce((a, c) => (below ? c[1] < a[1] : c[1] > a[1]) ? c : a);
+      const name = cpName(q), w = measure(name, 11, 650);
+      const tx = Math.max(w / 2 + 2, Math.min(CW - w / 2 - 2, xOf(ext[0])));
+      const rowY = k => Math.max(top + 10, Math.min(top + HM - 4, y(ext[1]) + (below ? 16 + 13 * k : -8 - 13 * k)));
+      const taken = yy => used.some(([ux, uy, uw]) => Math.abs(ux - tx) < (uw + w) / 2 + 4 && Math.abs(uy - yy) < 13);
+      const ty = [0, 1, 2, 3, -1, -2, -3].map(rowY).find(yy => !taken(yy));
+      if (ty == null) continue;
+      used.push([tx, ty, w]);
+      labels += `<text class="cp halo" x="${tx.toFixed(1)}" y="${ty.toFixed(1)}" text-anchor="middle" opacity="${live(q) ? 1 : 0.7}"><title>${esc(cpTitle(q))}</title>${esc(name)}</text>`;
     }
 
     // last close tag on the price axis
