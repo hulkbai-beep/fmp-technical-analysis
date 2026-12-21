@@ -419,8 +419,9 @@ def test_every_text_the_page_asks_for_exists_in_both_languages():
 def test_ui_names_the_fibonacci_and_classic_pattern_readings_in_both_languages():
     import chart_patterns
     js, i18n = (UI / "chart.js").read_text(encoding="utf-8"), (UI / "i18n.js").read_text(encoding="utf-8")
-    for key in ("cpk_hs_top", "cpk_hs_bottom", "cpk_bull_flag", "cpk_bear_flag", "cpv_ascending", "cpv_descending",
-                "cpv_symmetrical", "cps_open", "cps_target_reached", "cps_failed"):
+    kinds = {re.sub(r"^cp_|(?<=triangle)_(up|down)|(?<=rectangle)_(up|down)", "", sid) for sid in chart_patterns.SIGNAL_IDS}
+    for key in (*(f"cpk_{k}" for k in kinds - {"triangle"}), "cpv_ascending", "cpv_descending", "cpv_symmetrical",
+                "cps_open", "cps_target_reached", "cps_failed"):
         assert len(re.findall(rf"\b{key}:", i18n)) == 2, key
     for sid in chart_patterns.SIGNAL_IDS:                                   # the Chinese name of each signal row
         assert f"{sid}:" in i18n, sid

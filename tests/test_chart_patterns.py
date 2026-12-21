@@ -1,5 +1,5 @@
-"""Tests for scripts/chart_patterns.py: head and shoulders, triangles and flags on hand-built bars with known answers,
-their targets, invalidations and status, and the module's output (no network)."""
+"""Tests for scripts/chart_patterns.py: every kind of pattern on hand-built bars with known answers, what is no pattern,
+the targets, invalidations and status, and the module's output (no network)."""
 from pathlib import Path
 
 import numpy as np
@@ -52,6 +52,15 @@ NECK = lambda i: 101.75 + (i - 48) / 24                 # noqa: E731  (through t
 SYM = ((0, 96), (6, 99), (12, 95), (30, 120), (40, 108), (50, 117), (58, 111.5))
 # flat, a pole of 10 in six bars, then a small channel sloping against it
 POLE = ((0, 100), (20, 100), (26, 110))
+# up from 95 to two tops at 110 and 111.2 with 100 between them; then a trough at 101 and a third top at 111.1
+DOUBLE = ((0, 100), (6, 104), (20, 95), (40, 110), (55, 100), (70, 111.2))
+TRIPLE = (*DOUBLE, (85, 101), (100, 111.1))
+# two highs at 110 and two lows at 100, with no move into them
+RANGE = ((0, 105), (10, 110), (25, 100), (40, 110.4), (55, 100.4))
+# lows rising 0.3 a bar, highs 0.1 a bar
+WEDGE = ((0, 100), (10, 95), (20, 107), (30, 101), (40, 109), (50, 107))
+# up from 82 to a rim at 120, a bowl down to 100, a second rim at 121.5
+CUP = ((0, 82), (40, 120), (50, 110), (60, 104), (80, 100), (100, 104), (110, 110), (120, 121.5))
 
 
 # ---------------------------------------------------------------------------- head and shoulders
@@ -124,9 +133,9 @@ def test_symmetrical_triangle_breaks_up_or_down():
 
 def test_ascending_and_descending_triangles():
     asc = ((0, 96), (6, 99), (12, 95), (30, 120), (40, 108), (50, 120.2), (58, 114), (70, 128))
-    assert one(path(*asc))["variant"] == "ascending" and list(fired(path(*asc))) == ["cp_triangle_up"]
+    assert one(path(*asc), "triangle")["variant"] == "ascending" and list(fired(path(*asc))) == ["cp_triangle_up"]
     desc = path(*asc, mirror=220)
-    assert one(desc)["variant"] == "descending" and list(fired(desc)) == ["cp_triangle_down"]
+    assert one(desc, "triangle")["variant"] == "descending" and list(fired(desc)) == ["cp_triangle_down"]
 
 
 @pytest.mark.parametrize("points", [
@@ -154,6 +163,164 @@ def test_the_last_swings_of_a_head_and_shoulders_are_not_also_a_triangle():
     piv, _ = CP.SW.zigzag(h, l, atr, C.CP_SWING_ATRS[0])
     assert [q["variant"] for q in CP.triangles(piv, c, atr)] == ["symmetrical"]
     assert fired(df).keys() == {"cp_hs_top"} and one(df)["kind"] == "hs_top"
+
+
+# ---------------------------------------------------------------------------- double and triple tops and bottoms
+@pytest.mark.parametrize("mirror, sid, bias", [(None, "cp_double_top", -1), (220, "cp_double_bottom", 1)])
+def test_double_top_breaks_its_neckline(mirror, sid, bias):
+    df = path(*DOUBLE, (90, 92), mirror=mirror)
+    real = lambda p: p if mirror is None else mirror - p                  # noqa: E731
+    brk = next(i for i in range(71, 91) if 111.2 - (i - 70) * 0.96 < 99.75 - 0.25)
+    assert fired(df) == {sid: [brk]}
+    q = one(df)
+    word = "top" if mirror is None else "bottom"
+    assert [(lab, i) for lab, i, _ in q["points"]] == [(f"{word}_1", 40), ("neck_1", 55), (f"{word}_2", 70)]
+    r = CP._broken(q, df, unit_atr(df))
+    assert (r["id"], r["kind"], r["bias"], r["height"]) == (sid, sid[3:], bias, pytest.approx(111.45 - 99.75))
+    assert r["line_price"] == pytest.approx(real(99.75)) and r["target"] == pytest.approx(real(99.75 - 11.7))
+    assert r["invalidation"] == pytest.approx(real(111.45))               # the higher top, whichever came first
+
+
+@pytest.mark.parametrize("points", [
+    (*DOUBLE[:-1], (70, 113.5)),                          # the tops are more than a fifth of the height apart
+    (*DOUBLE[:-2], (55, 108.5), DOUBLE[-1]),              # hardly a trough between them
+    ((0, 101), (20, 101), *DOUBLE[3:]),                   # price did not come up from below the neckline
+    ((0, 100), (12, 113), *DOUBLE[2:]),                   # it had been higher shortly before
+])
+def test_what_is_no_double_top(points):
+    assert "cp_double_top" not in fired(path(*points, (100, 80)))
+
+
+def test_double_top_needs_a_month_between_its_tops():
+    assert "cp_double_top" in fired(path(*DOUBLE[:4], (50, 100), (60, 111.2), (80, 92)))
+    assert "cp_double_top" not in fired(path(*DOUBLE[:4], (49, 100), (59, 111.2), (79, 92)))
+
+
+def test_a_close_above_both_tops_voids_a_double_top():
+    df = path(*DOUBLE, (74, 107), (90, 118))
+    q = one(df, "double_top")
+    assert (q["break_i"], q["void_i"]) == (None, next(i for i in range(75, 91) if 107 + (i - 74) * 11 / 16 > 111.45))
+    assert fired(df) == {}
+
+
+@pytest.mark.parametrize("mirror, sid", [(None, "cp_triple_top"), (220, "cp_triple_bottom")])
+def test_a_double_top_grows_into_a_triple_top(mirror, sid):
+    df = path(*TRIPLE, (120, 90), mirror=mirror)
+    brk = next(i for i in range(101, 121) if 111.1 - (i - 100) * 21.1 / 20 < 99.75 - 0.25)
+    assert fired(df) == {sid: [brk]}                                      # not also a double top or a rectangle
+    q, two = one(df, sid[3:]), one(df, sid[3:].replace("triple", "double"))
+    assert [i for _, i, _ in q["points"]] == [40, 55, 70, 85, 100] and two["void_i"] == q["known"] > 100
+    r = CP._broken(q, df, unit_atr(df))
+    real = lambda p: p if mirror is None else mirror - p                  # noqa: E731
+    assert r["line_price"] == pytest.approx(real(99.75))                  # the lower of the two troughs
+    assert r["target"] == pytest.approx(real(99.75 - 11.7)) and r["invalidation"] == pytest.approx(real(111.45))
+
+
+@pytest.mark.parametrize("change", [
+    {100: 107},              # the third top stays far below the others
+    {85: 105},               # the second trough is far above the first
+    {70: 114, 100: 110},     # a head between two shoulders
+])
+def test_what_is_no_triple_top(change):
+    assert "cp_triple_top" not in fired(path(*[(i, change.get(i, p)) for i, p in TRIPLE], (125, 85)))
+
+
+def test_triple_top_needs_balance():
+    pts = (*DOUBLE[:4], (50, 100), (60, 111.2), (90, 101))                # 20 bars from the first top to the second
+    assert "cp_triple_top" in fired(path(*pts, (118, 111.1), (140, 85)))          # then 58
+    assert "cp_triple_top" not in fired(path(*pts, (124, 111.1), (146, 85)))      # then 64: more than three times that
+
+
+def test_a_double_top_is_over_where_a_triangle_grows_out_of_it():
+    df = path((0, 96), (6, 99), (12, 95), (30, 120), (40, 108), (50, 120.2), (58, 114), (62, 116.5), (80, 100))
+    two, tri = one(df, "double_top"), one(df, "triangle")
+    assert CP._swings(two) < CP._swings(tri) and two["known"] < tri["known"]
+    assert (two["break_i"], two["void_i"]) == (None, tri["known"])
+    assert "cp_triangle_down" in fired(df) and "cp_double_top" not in fired(df)
+
+
+def test_one_pattern_seen_at_both_swing_sizes_is_listed_once():
+    # the middle top is too small a swing for 3 ATR: there it is a double top, at 1.5 ATR a triple top
+    pts = ((0, 104), (10, 95), (30, 105), (42, 100), (54, 104.4), (60, 101.95), (72, 105.5))
+    df = path(*pts, (90, 92))
+    h, l, c = (df[k].to_numpy() for k in ("high", "low", "close"))
+    atr = np.ones(len(df))
+    small, large = (CP.tops_bottoms(CP.SW.zigzag(h, l, atr, m)[0], h, l, c, atr) for m in C.CP_SWING_ATRS)
+    assert "triple_top" in {q["kind"] for q in small} and {q["kind"] for q in large} == {"double_top"}
+    assert "cp_double_top" not in fired(df) and len(fired(df)["cp_triple_top"]) == 1
+
+
+# ---------------------------------------------------------------------------- rectangles
+@pytest.mark.parametrize("mirror, sid, bias", [(None, "cp_rectangle_up", 1), (220, "cp_rectangle_down", -1)])
+def test_rectangle_breaks_out_of_its_range(mirror, sid, bias):
+    df = path(*RANGE, (75, 116), mirror=mirror)
+    real = lambda p: p if mirror is None else mirror - p                  # noqa: E731
+    brk = next(i for i in range(56, 76) if 100.4 + (i - 55) * 0.78 > 110.65 + 0.25)
+    assert fired(df) == {sid: [brk]}
+    r = CP._broken(one(df), df, unit_atr(df))
+    assert (r["id"], r["kind"], r["variant"], r["bias"]) == (sid, "rectangle", None, bias)
+    assert r["height"] == pytest.approx(110.65 - 99.75)                   # the higher high to the lower low
+    assert r["line_price"] == pytest.approx(real(110.65)) and r["target"] == pytest.approx(real(110.65 + 10.9))
+    assert r["invalidation"] == pytest.approx(real(100.15))               # the last swing on the other side
+
+
+@pytest.mark.parametrize("points", [
+    ((0, 105), (10, 110), (25, 100), (40, 113), (55, 100.4), (75, 118)),      # the highs are not level
+    ((0, 105), (10, 110), (25, 100), (40, 110.4), (55, 97), (75, 118)),       # the lows are not
+    ((0, 109), (10, 110), (25, 107.8), (40, 110.1), (55, 107.9), (75, 118)),  # less than 3 ATR high
+])
+def test_what_is_no_rectangle(points):
+    assert not {"cp_rectangle_up", "cp_rectangle_down"} & set(fired(path(*points)))
+
+
+def test_a_rectangle_leaves_the_side_of_a_double_top_to_it():
+    held = path(*DOUBLE, (85, 101), (90, 106))
+    q, two = one(held, "rectangle"), one(held, "double_top")
+    n = len(held)
+    assert CP._is_forming(q, n) and CP._is_forming(two, n)
+    assert (CP._open_sides(q, n - 1), CP._open_sides(two, n - 1)) == ([1], [-1])
+    assert [x["id"] for x in CP._forming(q, held, unit_atr(held))["sides"]] == ["cp_rectangle_up"]
+    # up it is the rectangle's break; the double top is void there
+    up = path(*DOUBLE, (85, 101), (100, 120))
+    assert list(fired(up)) == ["cp_rectangle_up"] and one(up, "double_top")["void_i"] is not None
+    # down through both lines it is the double top's, and the rectangle is over
+    down = path(*DOUBLE, (85, 101), (87, 103), (88, 98), (95, 96))
+    assert fired(down)["cp_double_top"] == [88] and "cp_rectangle_down" not in fired(down)
+    assert (one(down, "rectangle")["break_i"], one(down, "rectangle")["void_i"]) == (None, 88)
+
+
+# ---------------------------------------------------------------------------- wedges
+@pytest.mark.parametrize("mirror, sid, bias", [(None, "cp_rising_wedge", -1), (220, "cp_falling_wedge", 1)])
+def test_wedge_breaks_its_steeper_line(mirror, sid, bias):
+    df = path(*WEDGE, (53, 108.7), (70, 100), mirror=mirror)
+    real = lambda p: p if mirror is None else mirror - p                  # noqa: E731
+    lower = lambda i: 94.75 + 0.3 * (i - 10)                              # noqa: E731
+    brk = next(i for i in range(54, 71) if 108.7 - (i - 53) * 8.7 / 17 < lower(i) - 0.25)
+    assert fired(df)[sid] == [brk]
+    q = one(df, sid[3:])
+    assert [i for _, i, _ in q["points"]] == [10, 20, 30, 40, 50]
+    r = CP._broken(q, df, unit_atr(df))
+    assert (r["id"], r["bias"]) == (sid, bias) and r["height"] == pytest.approx(107.25 - lower(20))
+    assert r["line_price"] == pytest.approx(real(lower(brk)))
+    assert r["target"] == pytest.approx(real(94.75))                      # where the wedge started
+    assert r["invalidation"] == pytest.approx(real(109.25))               # its far extreme
+
+
+def test_a_close_beyond_its_other_line_voids_a_wedge():
+    df = path(*WEDGE, (60, 114))
+    q = one(df, "rising_wedge")
+    upper = lambda i: 107.25 + 0.1 * (i - 20)                             # noqa: E731
+    assert q["void_i"] == next(i for i in range(52, 61) if 107 + (i - 50) * 0.7 > upper(i) + 0.25)
+    assert "cp_rising_wedge" not in fired(df)
+
+
+@pytest.mark.parametrize("change", [
+    {40: 107.2},             # flat highs: no rising line on that side
+    {30: 98.5},              # the middle low lies off the line through the other two
+    {40: 113, 20: 105},      # the lines run apart
+])
+def test_what_is_no_wedge(change):
+    assert "cp_rising_wedge" not in fired(path(*[(i, change.get(i, p)) for i, p in WEDGE], (53, 108.7), (75, 90)))
 
 
 # ---------------------------------------------------------------------------- flags
@@ -186,6 +353,46 @@ def test_a_slow_climb_is_no_pole():
     assert fired(path((0, 100), (20, 100), (60, 110), (67, 108), (72, 114))) == {}
 
 
+@pytest.mark.parametrize("mirror, sid", [(None, "cp_bull_flag"), (220, "cp_bear_flag")])
+def test_a_pennant_is_listed_as_a_flag(mirror, sid):
+    df = path(*POLE, (28, 107.6), (30, 109.4), (32, 108), (34, 109), (35, 108.4), (37, 113), mirror=mirror)
+    assert fired(df)[sid] == [36]
+
+
+# ---------------------------------------------------------------------------- cups with handles
+def test_cup_with_handle_breaks_its_rim():
+    df = path(*CUP, (127, 116), (137, 128))
+    q = one(df, "cup_handle")
+    brk = next(i for i in range(128, 138) if 116 + (i - 127) * 1.2 > 121.75 + 0.25)
+    assert fired(df)["cp_cup_handle"] == [brk] == [q["break_i"]] and q["handle"] == (121, brk - 1)
+    assert [(lab, i, p) for lab, i, p in q["points"]] == [
+        ("left_rim", 40, 120.25), ("cup_low", 80, 99.75), ("right_rim", 120, 121.75), ("handle_low", 127, 115.75)]
+    r = CP._broken(q, df, unit_atr(df))
+    assert (r["id"], r["bias"], r["height"]) == ("cp_cup_handle", 1, 22.0)
+    assert (r["line_price"], r["target"], r["invalidation"]) == (121.75, 143.75, 115.75)
+    assert (r["start_date"], r["end_date"]) == (day(df, 40), day(df, brk - 1))
+    assert not [q for q in CP.find(path(*CUP, (127, 116), (137, 128), mirror=220), unit_atr(df)) if q["kind"] == "cup_handle"]
+
+
+@pytest.mark.parametrize("cup, handle", [
+    (((0, 82), (40, 120), (70, 116), (80, 100), (90, 116), (120, 121.5)), ((127, 116), (137, 128))),  # a spike, no bowl
+    ((*CUP[:-1], (118, 114)), ((125, 111), (137, 128))),                  # the right rim is far below the left one
+    (((0, 100), *CUP[1:]), ((127, 116), (137, 128))),                     # it gives back the whole advance
+    (((0, 82), (40, 120), (60, 104), (110, 100), (120, 121.5)), ((127, 116), (137, 128))),   # 70 bars down, 10 up
+    (CUP, ((127, 109), (137, 128))),                                      # the handle closes in the lower half
+    (CUP, ((123, 118), (137, 128))[1:]),                                  # no handle at all
+    (CUP, ((127, 117), (146, 117), (152, 126))),                          # the handle takes longer than 25 bars
+])
+def test_what_is_no_cup_with_handle(cup, handle):
+    assert "cp_cup_handle" not in fired(path(*cup, *handle))
+
+
+def test_a_handle_that_closes_in_the_lower_half_of_the_cup_voids_it():
+    df = path(*CUP, (126, 117), (133, 108), (145, 128))
+    q = one(df, "cup_handle")
+    assert q["void_i"] == next(i for i in range(127, 134) if 117 - (i - 126) * 9 / 7 < 121.75 - 11) and q["break_i"] is None
+
+
 # ---------------------------------------------------------------------------- after the break
 @pytest.mark.parametrize("points, status, back", [
     (((110, 82),), "target_reached", False),
@@ -216,15 +423,20 @@ def test_a_target_below_zero_is_left_out():
 
 
 # ---------------------------------------------------------------------------- forming patterns
-@pytest.mark.parametrize("points, sides", [
-    ((*HS, (84, 107)), {"cp_hs_top": -1}),
-    ((*SYM, (60, 113.5)), {"cp_triangle_up": 1, "cp_triangle_down": -1}),
-    ((*POLE, (33, 108)), {"cp_bull_flag": 1}),
+@pytest.mark.parametrize("points, kind, sides", [
+    ((*HS, (84, 107)), "hs_top", {"cp_hs_top": -1}),
+    ((*SYM, (60, 113.5)), "triangle", {"cp_triangle_up": 1, "cp_triangle_down": -1}),
+    ((*POLE, (33, 108)), "bull_flag", {"cp_bull_flag": 1}),
+    ((*DOUBLE, (75, 107)), "double_top", {"cp_double_top": -1}),
+    ((*TRIPLE, (105, 107)), "triple_top", {"cp_triple_top": -1}),
+    ((*RANGE, (60, 105)), "rectangle", {"cp_rectangle_up": 1, "cp_rectangle_down": -1}),
+    ((*WEDGE, (53, 108.7)), "rising_wedge", {"cp_rising_wedge": -1}),
+    ((*CUP, (127, 117)), "cup_handle", {"cp_cup_handle": 1}),
 ])
-def test_the_trigger_is_the_close_that_breaks_the_pattern_on_the_next_bar(points, sides):
+def test_the_trigger_is_the_close_that_breaks_the_pattern_on_the_next_bar(points, kind, sides):
     df = path(*points)
     n = len(df)
-    q = one(df)
+    q = one(df, kind)
     assert CP._is_forming(q, n)
     f = CP._forming(q, df, unit_atr(df))
     assert {s["id"]: s["bias"] for s in f["sides"]} == sides and f["bars_left"] >= 1
@@ -237,7 +449,23 @@ def test_the_trigger_is_the_close_that_breaks_the_pattern_on_the_next_bar(points
             close = s["trigger"] + s["bias"] * (0.01 if beyond else -0.01)
             row = {"open": last, "high": max(last, close), "low": min(last, close), "close": close, "volume": 1000.0}
             nxt = pd.concat([df, pd.DataFrame(row, index=[df.index[-1] + pd.offsets.BDay()])])
-            assert (fired(nxt) == {s["id"]: [n]}) == beyond
+            assert (fired(nxt).get(s["id"]) == [n]) == beyond
+
+
+def test_a_break_is_of_a_side_listed_at_the_close_before():
+    """What was listed as forming is what a close beyond its line breaks, whatever else became known on that bar."""
+    df = synthetic_bars(n=3000, seed=5, vol=0.02)
+    ind = I.compute_all(df)
+    atr, close, hits = ind["atr14"].to_numpy(), df["close"].to_numpy(), []
+    for q in CP.find(df, ind):
+        if "flag" in q:                                                   # its channel moves with every bar
+            continue
+        for t in range(q["known"] + 1, min(CP._end(q), len(df) - 1) + 1):
+            for s in CP._open_sides(q, t - 1):
+                beyond = s * (close[t] - CP._at(q["sides"][s][0], t)) > C.CP_BREAK_ATR * atr[t]
+                assert ((q["break_i"], q["side"]) == (t, s)) == beyond, (q["kind"], t)
+                hits += [CP._id(q, s)] * bool(beyond)
+    assert len(hits) > 30 and len(set(hits)) >= 9, hits
 
 
 # ---------------------------------------------------------------------------- module output
@@ -267,7 +495,7 @@ def test_module_output(real_run):
     for r in out["recent"]:
         assert r["bars_ago"] < C.CP_RECENT_BARS and dates[n - 1 - r["bars_ago"]] == r["break_date"]
         assert r["bias"] * (r["break_close"] - r["line_price"]) > 0
-        assert r["bias"] == (1 if r["id"] in ("cp_hs_bottom", "cp_triangle_up", "cp_bull_flag") else -1)
+        assert r["bias"] == CP._BY_ID[r["id"]]["bias"]
         assert r["start_date"] < r["end_date"] < r["break_date"] and r["height_atr"] >= 3
     # the statistics are those of signal_stats, entered at the close of the breaking bar
     ev = CP.events(bars, ctx["ind"])
@@ -320,6 +548,10 @@ def test_too_few_bars_and_a_missing_module():
 
 
 # ---------------------------------------------------------------------------- chart payload
+SWINGS = {"hs_top": 5, "hs_bottom": 5, "triangle": 4, "double_top": 3, "double_bottom": 3, "triple_top": 5, "triple_bottom": 5,
+          "rectangle": 4, "rising_wedge": 5, "falling_wedge": 5}
+
+
 def test_chart_payload_draws_lines_up_to_the_break(real_run):
     bars, ctx, out = real_run
     win = bars.index[-C.HORIZONS["swing"]["chart_bars"]:]
@@ -332,8 +564,8 @@ def test_chart_payload_draws_lines_up_to_the_break(real_run):
         ends = {line[1][0] for line in p["lines"]}
         assert ends == {p["break_date"] or f"{bars.index[-1]:%Y-%m-%d}"}
         assert {d for d, _ in p["outline"]} | {d for line in p["lines"] for d, _ in line} <= dates
-        assert len(p["outline"]) == {"hs_top": 5, "hs_bottom": 5, "triangle": 4}.get(p["kind"], 2)
-        assert len(p["lines"]) == (1 if p["kind"].startswith("hs") else 2)
+        assert p["kind"] == "cup_handle" or len(p["outline"]) == SWINGS.get(p["kind"], 2)
+        assert len(p["lines"]) == (1 if p["kind"].startswith(("hs", "double", "triple", "cup")) else 2)
 
 
 def test_chart_payload_marks_patterns_that_broke_before_the_listed_ones():
@@ -344,3 +576,36 @@ def test_chart_payload_marks_patterns_that_broke_before_the_listed_ones():
     (p,) = CP.chart_payload(ctx, {"chart_patterns": out}, df.index)["patterns"]
     assert out["recent"] == [] and p["older"] is True and p["id"] == "cp_hs_top"
     assert CP.chart_payload(ctx, {"chart_patterns": out}, df.index[50:])["patterns"] == []     # it starts before the window
+
+
+def drawn(df, kind):
+    """The chart row of the only pattern of that kind in df."""
+    ctx = context(df)
+    ctx["ind"]["atr14"] = 1.0
+    (p,) = [p for p in CP.chart_payload(ctx, {"chart_patterns": CP.build_chart_patterns(ctx)}, df.index)["patterns"]
+            if p["kind"] == kind]
+    return p
+
+
+def test_chart_payload_of_the_new_shapes():
+    df = path(*WEDGE, (53, 108.7), (70, 100))
+    p = drawn(df, "rising_wedge")
+    brk = p["break_date"]
+    ends = {line[0][0]: line for line in p["lines"]}                      # each line from its first swing to the break
+    assert set(ends) == {day(df, 10), day(df, 20)} and {line[1][0] for line in p["lines"]} == {brk}
+    i = [day(df, k) for k in range(len(df))].index(brk)
+    assert ends[day(df, 10)][1][1] == pytest.approx(94.75 + 0.3 * (i - 10))
+    assert ends[day(df, 20)][1][1] == pytest.approx(107.25 + 0.1 * (i - 20))
+    df = path(*DOUBLE, (90, 92))
+    p = drawn(df, "double_top")
+    assert p["lines"] == [[[day(df, 40), 99.75], [p["break_date"], 99.75]]] and len(p["outline"]) == 3
+    # a cup: a bowl through both rims and the low, then the way to the handle's low; the line is the right rim
+    df = path(*CUP, (127, 116), (137, 128))
+    p = drawn(df, "cup_handle")
+    at = dict(p["outline"])
+    assert [at[day(df, k)] for k in (40, 80, 120, 127)] == [120.25, 99.75, 121.75, 115.75]
+    bowl = [px for d, px in p["outline"] if d <= day(df, 120)]
+    low = bowl.index(99.75)
+    assert bowl[:low + 1] == sorted(bowl[:low + 1], reverse=True) and bowl[low:] == sorted(bowl[low:])
+    assert np.median(bowl) < (120.25 + 99.75) / 2                         # round at the bottom, unlike a V
+    assert p["lines"] == [[[day(df, 40), 121.75], [p["break_date"], 121.75]]]

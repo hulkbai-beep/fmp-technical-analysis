@@ -127,26 +127,30 @@ def test_patterns_have_no_lookahead(full, full_patterns, t):
 
 def test_chart_patterns_have_no_lookahead():
     """The breaks up to bar t, and the patterns known by then with what had come of them, need no later bar."""
-    bars = eventful_bars(seed=12)                           # each of the six patterns breaks at least once
-    ind_full = I.compute_all(bars)
-    ev_full, found = CP.events(bars, ind_full), CP.find(bars, ind_full)
-    assert ev_full.to_numpy().any(axis=0).all(), ev_full.sum().to_dict()
-
     def known(qs, t):
-        """Patterns known by bar t; a break, a void or the end of a flag that came later is not known yet."""
+        """Patterns known by bar t; a break, a void, the end of a flag or the low of a handle that came later is not
+        known yet, and a side is open as it was listed at that close."""
         out = []
         for q in qs:
             if q["known"] <= t and ("flag" not in q or (q["break_i"] or t + 1) <= t):
-                gone = lambda k: q[k] is not None and q[k] <= t  # noqa: E731
-                out.append((q["kind"], q["variant"], q["points"], q["height"], q["break_i"] if gone("break_i") else None,
-                            q["void_i"] if gone("void_i") else None))
+                gone = {k: q[k] if q[k] is not None and q[k] <= t else None for k in ("break_i", "void_i")}
+                over = any(v is not None for v in gone.values())
+                pts = q["points"][:None if over or "handle" not in q else 3]
+                out.append((q["kind"], q["variant"], pts, q["height"], gone, None if over else CP._open_sides(q, t)))
         return out
 
-    for t in (*CUTS, *range(260, N - 1, 37)):
-        for variant in (bars.iloc[:t + 1], scramble_after(bars, t, seed=t)):
-            ind = I.compute_all(variant)
-            pd.testing.assert_frame_equal(CP.events(variant, ind).iloc[:t + 1], ev_full.iloc[:t + 1])
-            assert known(CP.find(variant, ind), t) == known(found, t)
+    fired = set()
+    for seed in (12, 16):                                   # between them each of the patterns breaks at least once
+        bars = eventful_bars(seed=seed)
+        ind_full = I.compute_all(bars)
+        ev_full, found = CP.events(bars, ind_full), CP.find(bars, ind_full)
+        fired |= {sid for sid in ev_full if ev_full[sid].any()}
+        for t in (*CUTS, *range(260, N - 1, 37)):
+            for variant in (bars.iloc[:t + 1], scramble_after(bars, t, seed=t)):
+                ind = I.compute_all(variant)
+                pd.testing.assert_frame_equal(CP.events(variant, ind).iloc[:t + 1], ev_full.iloc[:t + 1])
+                assert known(CP.find(variant, ind), t) == known(found, t)
+    assert fired == set(CP.SIGNAL_IDS), set(CP.SIGNAL_IDS) - fired
 
 
 @pytest.mark.parametrize("t", CUTS)

@@ -1,4 +1,4 @@
-"""The ta-3.5 contract (scripts/contract.py, contracts/ta-3.5.schema.json) on a fake FMP (no network).
+"""The ta-3.6 contract (scripts/contract.py, contracts/ta-3.6.schema.json) on a fake FMP (no network).
 
 Every contract must match the schema, and its numbers must be the metrics' numbers. A small JSON Schema checker
 lives here so the tests need nothing beyond pandas, numpy and pytest.
@@ -12,11 +12,14 @@ import pandas as pd
 import pytest
 
 import analyze
+import chart_patterns as CP
 import config as C
 import contract
 import extended_hours as EH
 import fetch
+import indicators as I
 import scenarios as SC
+from conftest import synthetic_bars
 from fakes import (DIVIDENDS, ECON, HOLIDAYS, MACRO_EVENTS, NEXT_EX_DATE, NOW, SPY_NEXT_EX_DATE, earnings_history,
                    macro_rows, market, profile_row)
 
@@ -326,6 +329,21 @@ def test_chart_patterns_are_the_metrics_patterns(stock):
             x.update({} if block is None else {"chart_patterns": block})
         c_old = contract.build(*old)
         assert c_old["horizons"]["position"]["chart_patterns"] is None and validate(c_old, SCHEMA) == []
+
+
+def test_the_schema_names_every_kind_of_chart_pattern():
+    """3.6: kind, id and the points' labels take the values the module writes, and no others."""
+    bars = synthetic_bars(n=1500, seed=16, vol=0.02)                      # every kind turns up at least once
+    ind = I.compute_all(bars)
+    found = CP.find(bars, ind)
+    assert {q["kind"] for q in found} == set(SCHEMA["$defs"]["pattern_kind"]["enum"])
+    labels = SCHEMA["$defs"]["pattern_points"]["items"]["properties"]["label"]["enum"]
+    assert {lab for q in found for lab, _, _ in q["points"]} == set(labels)
+    m = {"available": True, "recent": [CP._broken(q, bars, ind) for q in found if q["break_i"] is not None]}
+    out = contract._chart_patterns(m, 10)
+    assert len(out["recent"]) > 10 and validate(out, SCHEMA["$defs"]["horizon"]["properties"]["chart_patterns"]) == []
+    assert "3.6 adds no field" in SCHEMA["description"]
+    assert all(s["id"] in SCHEMA["description"] for s in CP.SIGNALS[6:])
 
 
 def test_zones_say_when_they_are_round_number_fills(stock):

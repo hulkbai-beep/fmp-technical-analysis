@@ -9,7 +9,7 @@ and lists where they disagree.
 pip install -r requirements.txt
 python scripts/fmp_client.py check                    # connection and plan check (needs FMP_API_KEY)
 python scripts/analyze.py AAPL --horizon swing        # -> ta-output/AAPL_<date>/metrics.json, chart.html (3 charts)
-python scripts/analyze.py AAPL --contract aapl.json   # also the ta-3.5 contract (swing + position) for other tools
+python scripts/analyze.py AAPL --contract aapl.json   # also the ta-3.6 contract (swing + position) for other tools
 python ui/server.py                                   # local UI at http://127.0.0.1:8876
 python -m pytest -q                                   # offline tests
 ```
@@ -17,7 +17,7 @@ python -m pytest -q                                   # offline tests
 If pytest cannot write to its default temp folder (some Windows sandboxes block
 `%LOCALAPPDATA%\Temp\pytest-of-<user>`), run `python -m pytest -q --basetemp=.pytest_tmp`.
 
-**ta-3.5 contract for other tools.** A decision engine or screener should read the contract, not
+**ta-3.6 contract for other tools.** A decision engine or screener should read the contract, not
 `metrics.json`, whose layout is internal and may change. `--contract PATH` writes it: the requested horizon
 runs as usual and the other one runs from the same-day cache (no extra API calls). To combine two saved runs
 of the same ticker and day instead, give each horizon its own `--out` (by default both write to the same
@@ -29,7 +29,7 @@ python scripts/analyze.py AAPL --horizon position --out runs/aapl_position
 python scripts/contract.py runs/aapl_swing/metrics.json runs/aapl_position/metrics.json -o aapl.json
 ```
 
-`contracts/ta-3.5.schema.json` describes every field: horizon-independent blocks (data quality, market,
+`contracts/ta-3.6.schema.json` describes every field: horizon-independent blocks (data quality, market,
 earnings, dividend, macro, extended hours, volatility, extension, trend, regime, relative strength, flow, weekly, price-action
 context) at the top, and the conflicts, support/resistance zones (`low` / `high`), `price_location`, scenarios,
 reference stops, earnings, the ex-dividend date and macro events inside the horizon, and signal statistics under
@@ -61,7 +61,9 @@ retracements and extensions of the levels window's main leg) and `chart_patterns
 and flags: forming, recent breaks with their measured target and status, and the statistics of the fresh ones); at the
 top, `extended_hours` (the last after-hours or pre-market price against the close, with a warning in `warnings` once it
 is more than 1 ATR away) and, per horizon, `extended_hours_passed` (the triggers, stops and targets that price has
-already passed). The contract selects facts and judges nothing; position sizing is left to the caller.
+already passed). 3.6 adds no field and changes no reading: `chart_patterns` also finds double and triple tops and
+bottoms, rectangles, wedges and cups with handles, as new values of `kind`, `id` and the points' labels. The contract
+selects facts and judges nothing; position sizing is left to the caller.
 Fields are only ever added within a major version; renaming or removing one means a new major version.
 
 Tickers: share classes may be typed `BRK.B`, `BRK/B` or `brk b`; every entry point turns them into FMP's
@@ -74,8 +76,8 @@ set `FMP_TLS_VERIFY=0`, for that process only (see `SKILL.md` > Setup). Never st
 | Path | Contents |
 |---|---|
 | `SKILL.md` | setup, workflow, interpretation rules, options, edge cases, troubleshooting |
-| `scripts/` | `analyze.py` (entry point), `fmp_client.py`, `fetch.py`, `market_calendar.py` (NYSE trading calendar), `indicators.py`, `regime.py`, `modules.py`, `levels.py`, `dividends.py` (ex-dividend dates), `macro.py` (scheduled US macro events), `extended_hours.py` (the after-hours or pre-market price against the close), `signal_stats.py`, `price_action.py`, `candlesticks.py`, `chart_patterns.py` (head and shoulders, triangles, flags), `swings.py` (ATR swing points, swing structure, trendlines, Fibonacci), `scenarios.py` (conflicts, scenarios, risk), `chart.py`, `crosscheck.py`, `contract.py` (the ta-3.5 contract), `symbols.py` (ticker normalisation), `config.py` (every threshold) |
-| `contracts/` | `ta-3.5.schema.json`: every field of the contract other tools read instead of `metrics.json` (JSON Schema) |
+| `scripts/` | `analyze.py` (entry point), `fmp_client.py`, `fetch.py`, `market_calendar.py` (NYSE trading calendar), `indicators.py`, `regime.py`, `modules.py`, `levels.py`, `dividends.py` (ex-dividend dates), `macro.py` (scheduled US macro events), `extended_hours.py` (the after-hours or pre-market price against the close), `signal_stats.py`, `price_action.py`, `candlesticks.py`, `chart_patterns.py` (head and shoulders, double and triple tops and bottoms, triangles, rectangles, wedges, flags, cups with handles), `swings.py` (ATR swing points, swing structure, trendlines, Fibonacci), `scenarios.py` (conflicts, scenarios, risk), `chart.py`, `crosscheck.py`, `contract.py` (the ta-3.6 contract), `symbols.py` (ticker normalisation), `config.py` (every threshold) |
+| `contracts/` | `ta-3.6.schema.json`: every field of the contract other tools read instead of `metrics.json` (JSON Schema) |
 | `references/` | `report_template.md` (report structure), `methodology.md`, `signals.md`, `patterns.md` (chart patterns, price action and candlestick patterns) |
 | `ui/` | standard-library local web UI and the chart's JS/CSS |
 | `tests/` | offline pytest suite with a fake FMP client (`tests/fakes.py`) and FMP's NYSE holiday list for 1990-2028 (`tests/data/nyse_holidays_fmp.json`) |
