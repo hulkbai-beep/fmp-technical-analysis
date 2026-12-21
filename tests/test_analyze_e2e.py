@@ -14,12 +14,12 @@ import fetch
 import fmp_client
 import indicators
 from fakes import (ADJ, DIVIDENDS, ECON, FULL, HOLIDAYS, MACRO_EVENTS, NEXT_EX_DATE, NOW, SPY_NEXT_EX_DATE,
-                   FakeClient, earnings_history, macro_rows, market, profile_row, series)
+                   FakeClient, bid_ask_row, earnings_history, macro_rows, market, profile_row, series, trade_row)
 
 TOP_KEYS = ["ticker", "as_of", "data_source", "horizon", "snapshot", "data_quality", "market_context",
             "regime", "trend_momentum", "relative_strength", "mean_reversion", "volume_flow", "volatility",
             "levels", "multi_timeframe", "event_risk", "dividends", "macro_events", "signals", "price_action",
-            "candlesticks", "chart_patterns", "conflicts", "scenarios", "risk", "meta"]
+            "candlesticks", "chart_patterns", "conflicts", "scenarios", "risk", "extended_hours", "meta"]
 MODULES = TOP_KEYS[6:-1]
 META_KEYS = {"network_calls", "cache_hits", "restricted", "errors", "skipped", "notes", "connection",
              "config_snapshot"}
@@ -53,8 +53,14 @@ def etf_market(symbol, start, sector="Technology"):
     return market(stock=symbol, stock_start=start, profile=profile_row(symbol, sector, start, etf=True))
 
 
-def run(client, ticker="ACME", horizon="swing"):
-    metrics, chart_data = analyze.run_analysis(ticker, horizon, client=client, now=NOW)
+def moved(factor):
+    """extended= for stock_market: ACME traded at its last close times `factor` after hours."""
+    price = round(float(series("1996-10-01", seed=3)["close"].iloc[-1]) * factor, 2)
+    return {"ACME": (trade_row("ACME", price), bid_ask_row("ACME", round(price - 0.02, 2), round(price + 0.02, 2)))}
+
+
+def run(client, ticker="ACME", horizon="swing", now=NOW):
+    metrics, chart_data = analyze.run_analysis(ticker, horizon, client=client, now=now)
     check_shape(metrics, chart_data)
     return metrics, chart_data
 
@@ -93,7 +99,7 @@ def test_stock_swing_run():
     fake = stock_market()
     m, chart_data = run(fake)
     meta = m["meta"]
-    assert meta["network_calls"] == 13 and meta["cache_hits"] == 0      # the pinned call budget
+    assert meta["network_calls"] == 15 and meta["cache_hits"] == 0      # the pinned call budget, after the close
     assert meta["skipped"] == {} and meta["restricted"] == [] and meta["modules_unavailable"] == {}
     assert all(m[k]["available"] for k in MODULES)
     assert m["ticker"] == "ACME" and m["horizon"] == "swing" and m["as_of"] == "2026-10-16"
@@ -210,6 +216,37 @@ def test_fibonacci_and_classic_patterns_never_change_another_reading(monkeypatch
         assert a == b, k
 
 
+def test_the_extended_hours_price_warns_and_changes_no_other_reading():
+    quiet, chart_quiet = run(stock_market())
+    eh = quiet["extended_hours"]
+    assert eh["session"] == "post_market" and eh["alert"] is False and eh["warning"] is None and eh["passed"] == []
+    assert quiet["meta"]["config_snapshot"]["extended_hours"] == {"alert_atr": 1.0, "quote_atr": 0.5, "big_move": 0.3}
+    m, chart_data = run(stock_market(extended=moved(1.12)))
+    eh = m["extended_hours"]
+    assert eh["alert"] is True and eh["change_pct"] == pytest.approx(0.12, abs=1e-3) and "+12.0%" in eh["warning"]
+    # the prices passed are the run's own: scenario triggers and zones, stops and targets above the close
+    bull, short = m["scenarios"]["bull"], m["risk"]["short_side"]
+    own = {"bull_trigger": bull["trigger"]["level"], "short_stop_vol": short["vol_stop"], "short_stop_atr": short["atr_stop"],
+           "short_stop_structural": short["structural_stop"]}
+    got = {p["id"]: p["level"] for p in eh["passed"]}
+    assert got["bull_trigger"] == own["bull_trigger"]
+    assert all(got[k] == v for k, v in own.items() if k in got) and all(m["snapshot"]["price"] < v <= eh["price"] for v in got.values())
+    for k in MODULES:
+        if k != "extended_hours":
+            assert m[k] == quiet[k], k
+    assert {k: v for k, v in chart_data.items() if k != "extended_hours"} == \
+        {k: v for k, v in chart_quiet.items() if k != "extended_hours"}
+
+
+def test_during_a_session_the_extended_hours_check_does_not_apply():
+    m, chart_data = run(stock_market(), now=pd.Timestamp("2026-10-16 11:00", tz=NOW.tz))
+    why = m["extended_hours"]["reason"]
+    assert m["as_of"] == "2026-10-15" and why.startswith("the 2026-10-16 regular session has opened since the 2026-10-15 close")
+    assert m["meta"]["skipped"] == {"extended_hours": why} == m["meta"]["modules_unavailable"]
+    assert m["meta"]["network_calls"] == 13                 # neither feed is asked
+    assert chart_data["extended_hours"]["available"] is False
+
+
 def test_a_failing_pattern_place_is_reported_and_the_patterns_stay(monkeypatch):
     def broken(ctx, cs, lv):
         raise KeyError("boom")
@@ -288,7 +325,7 @@ def test_proxy_data_source_is_named():
 def test_spy_skips_earnings_sector_and_rs_vs_spy():
     fake = etf_market("SPY", "1993-01-29", sector="Financial Services")
     m, chart_data = run(fake, "SPY")
-    assert m["meta"]["network_calls"] == 10
+    assert m["meta"]["network_calls"] == 12
     assert set(m["meta"]["skipped"]) == {"earnings", "sector"}
     dv = m["dividends"]
     assert dv["available"] and dv["pays_dividends"] and dv["next_ex_dividend"]["date"] == SPY_NEXT_EX_DATE
@@ -308,7 +345,7 @@ def test_spy_skips_earnings_sector_and_rs_vs_spy():
 def test_other_etf_keeps_rs_vs_spy_and_skips_sector():
     fake = etf_market("QQQ", "1999-03-10")
     m, _ = run(fake, "QQQ")
-    assert m["meta"]["network_calls"] == 11                # no earnings, no sector ETF
+    assert m["meta"]["network_calls"] == 13                # no earnings, no sector ETF
     assert m["dividends"]["available"] and m["dividends"]["pays_dividends"] is True     # ETFs pay dividends too
     assert m["macro_events"]["available"]
     assert not fake.calls_to(ADJ, "XLK")
@@ -366,7 +403,7 @@ def test_restricted_calendar_dividends_and_macro_leave_their_modules_unavailable
     fake = stock_market(blocked={HOLIDAYS, DIVIDENDS, ECON})
     m, _ = run(fake)
     meta = m["meta"]
-    assert meta["network_calls"] == 13 and set(meta["restricted"]) == {HOLIDAYS, DIVIDENDS, ECON}
+    assert meta["network_calls"] == 15 and set(meta["restricted"]) == {HOLIDAYS, DIVIDENDS, ECON}
     assert set(meta["skipped"]) == {"dividends", "macro_events"}
     for name in ("dividends", "macro_events"):
         assert m[name]["available"] is False and m[name]["reason"].startswith("restricted:"), name
@@ -512,32 +549,35 @@ def test_unknown_ticker_and_horizon_raise_value_errors():
 # ---------------------------------------------------------------------------- real client + cache
 @pytest.fixture
 def real_client(tmp_path, monkeypatch):
-    """A real FMPClient (official base, temp cache) whose HTTP layer is served by the fake market."""
+    """make(minutes): a real FMPClient (official base, temp cache) whose HTTP layer is served by the fake market and
+    whose clock reads that many minutes after NOW."""
     for var in ("FMP_BASE_URL", "FMP_PATH_PREFIX", "FMP_AUTH_STYLE", "FMP_TLS_VERIFY", "FMP_MAX_PER_MIN",
                 "FMP_TIMEOUT", "FMP_CACHE_DIR"):
         monkeypatch.delenv(var, raising=False)
     monkeypatch.setattr(fmp_client.time, "sleep", lambda s: None)
     fake = stock_market()
 
-    def make():
+    def make(minutes=0):
         c = fmp_client.FMPClient(api_key="TEST-KEY-XYZ", cache_dir=tmp_path)
         c._http_get = fake.http_get
-        c._now_ny = lambda: NOW.to_pydatetime() + timedelta(hours=3)    # same evening
+        c._now_ny = lambda: NOW.to_pydatetime() + timedelta(minutes=minutes)
         return c
     return make, tmp_path
 
 
-def test_same_day_rerun_with_the_real_client_makes_no_calls(real_client):
+@pytest.mark.parametrize("minutes, calls", [(2, 0), (180, 2)])
+def test_same_day_rerun_with_the_real_client_asks_only_for_the_extended_hours_price(real_client, minutes, calls):
+    """Within five minutes not even that: the other horizon's run of the same report sees the same price."""
     make, cache = real_client
     first, _ = analyze.run_analysis("ACME", client=make(), now=NOW)
-    assert first["meta"]["network_calls"] == 13 and first["meta"]["errors"] == []
+    assert first["meta"]["network_calls"] == 15 and first["meta"]["errors"] == []
     assert first["dividends"]["available"] and first["macro_events"]["available"]
     assert first["data_quality"]["calendar"]["source"] == "fmp+rules"
     stamp = NOW.timestamp()                       # the cache was written right after the close
     for f in cache.glob("*.json"):
         os.utime(f, (stamp, stamp))
-    second, _ = analyze.run_analysis("ACME", client=make(), now=NOW)
-    assert second["meta"]["network_calls"] == 0 and second["meta"]["cache_hits"] == 13
+    second, _ = analyze.run_analysis("ACME", client=make(minutes), now=NOW)
+    assert second["meta"]["network_calls"] == calls and second["meta"]["cache_hits"] == 15 - calls
     drop = ("meta",)
     assert {k: v for k, v in first.items() if k not in drop} == {k: v for k, v in second.items() if k not in drop}
     assert not any("TEST-KEY-XYZ" in f.read_text(encoding="utf-8") or "TEST-KEY-XYZ" in f.name
@@ -561,10 +601,20 @@ def test_cli_writes_metrics_and_chart(cli, tmp_path, capsys):
     html = (out / "chart.html").read_text(encoding="utf-8")
     assert 'id="ta-data"' in html and "TAChart.boot" in html
     text = capsys.readouterr().out
-    for piece in ("ACME  swing  as of 2026-10-16", "metrics.json", "chart.html", "regime", "conflicts", "API calls    : 13",
+    for piece in ("ACME  swing  as of 2026-10-16", "metrics.json", "chart.html", "regime", "conflicts", "API calls    : 15",
                   f"ex-dividend  : {NEXT_EX_DATE} (6 trading days), $0.5",
-                  "macro events : CPI 2026-10-20, FOMC rate decision 2026-10-28 (tier 1, inside the 10-day horizon)"):
+                  "macro events : CPI 2026-10-20, FOMC rate decision 2026-10-28 (tier 1, inside the 10-day horizon)",
+                  "post-market at 2026-10-16 17:42 New York time (+0.1%"):
         assert piece in text
+    assert "WARNING" not in text and "passed  " not in text
+
+
+def test_cli_prints_the_extended_hours_warning(cli, tmp_path, capsys):
+    cli.extended = moved(0.88)
+    assert analyze.main(["acme", "--out", str(tmp_path / "run")]) == 0
+    lines = {x.split(":")[0].strip(): x for x in capsys.readouterr().out.splitlines()}
+    assert "(-12.0%, -" in lines["extended hrs"] and "bear trigger" in lines["passed"]
+    assert "ACME traded at" in lines["WARNING"] and "may be void at the next open (2026-10-19 09:30)" in lines["WARNING"]
 
 
 def test_cli_default_out_dir_and_position(cli, tmp_path, monkeypatch, capsys):

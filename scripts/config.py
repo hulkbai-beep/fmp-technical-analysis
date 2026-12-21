@@ -252,6 +252,15 @@ MACRO_EXCLUDE = (r"Jobless Claims",)   # weekly claims: high-frequency noise in 
 MACRO_FAR_AHEAD_GROUPS = ("fomc", "fomc_minutes")   # FMP lists these months ahead and every other release only
                                   # ~6-8 weeks ahead: the last other US row dates how far the listing is complete
 
+# ---------------------------------------------------------------------------- extended hours (extended_hours.py)
+# The last after-hours or pre-market price against the close every reading uses, checked only between that close and
+# the next regular open.
+EH_ALERT_ATR = 1.0                # more than this many ATRs away from the close -> the warning
+EH_QUOTE_ATR = 0.5                # the bid and ask count when at most this many ATRs apart, and confirm the last trade when
+                                  # their midpoint is within this many ATRs of it
+EH_BIG_MOVE = 0.30                # beyond this share of the close a split taking effect or a bad print is as likely: a note
+EH_TTL_SECONDS = 300              # the two extended-hours requests are cached this long (the other horizon's run reuses them)
+
 # ---------------------------------------------------------------------------- signal statistics
 SIGNAL_ACTIVE_BARS = 3            # "active" = fired on the last bar or within the 2 bars before it
 SIGNAL_PARAMS = {
@@ -380,6 +389,8 @@ LEVELS_EVIDENCE_NOTE = ("reference only: zones where price traded or turned befo
 # ---------------------------------------------------------------------------- chart (chart.html)
 CHART_PRICE_DECIMALS = 4          # decimals kept for prices (candles, SMAs, AVWAPs, levels)
 CHART_VALUE_SIG_DIGITS = 6        # significant digits kept for other floats (at least CHART_PRICE_DECIMALS decimals)
+CHART_MACRO_TIER = {"swing": 2, "position": 1}   # macro events drawn after the last candle: up to this tier (60 sessions hold
+                                  # too many tier-2 releases to label)
 
 # ---------------------------------------------------------------------------- output (analyze.py)
 METRICS_SIG_DIGITS = 6            # metrics.json floats are rounded to this many significant digits

@@ -30,7 +30,7 @@ python scripts/contract.py runs/aapl_swing/metrics.json runs/aapl_position/metri
 ```
 
 `contracts/ta-3.5.schema.json` describes every field: horizon-independent blocks (data quality, market,
-earnings, dividend, macro, volatility, extension, trend, regime, relative strength, flow, weekly, price-action
+earnings, dividend, macro, extended hours, volatility, extension, trend, regime, relative strength, flow, weekly, price-action
 context) at the top, and the conflicts, support/resistance zones (`low` / `high`), `price_location`, scenarios,
 reference stops, earnings, the ex-dividend date and macro events inside the horizon, and signal statistics under
 `horizons.swing` and `horizons.position`. 1.1 adds the latest earnings date (`event.last_earnings`) and whether
@@ -58,8 +58,10 @@ trend reversal, breakout with follow-through); `context_only` gains `pa_state_pe
 `last_breakout`, `last_wedge`, `last_double`, `last_mtr` and `lapsed_setups` (setups that did not trigger), and each
 trendline its `channel_line`. 3.5 only adds fields and changes no existing reading: per horizon, `fibonacci` (the
 retracements and extensions of the levels window's main leg) and `chart_patterns` (head and shoulders, triangles
-and flags: forming, recent breaks with their measured target and status, and the statistics of the fresh ones). The
-contract selects facts and judges nothing; position sizing is left to the caller.
+and flags: forming, recent breaks with their measured target and status, and the statistics of the fresh ones); at the
+top, `extended_hours` (the last after-hours or pre-market price against the close, with a warning in `warnings` once it
+is more than 1 ATR away) and, per horizon, `extended_hours_passed` (the triggers, stops and targets that price has
+already passed). The contract selects facts and judges nothing; position sizing is left to the caller.
 Fields are only ever added within a major version; renaming or removing one means a new major version.
 
 Tickers: share classes may be typed `BRK.B`, `BRK/B` or `brk b`; every entry point turns them into FMP's
@@ -72,7 +74,7 @@ set `FMP_TLS_VERIFY=0`, for that process only (see `SKILL.md` > Setup). Never st
 | Path | Contents |
 |---|---|
 | `SKILL.md` | setup, workflow, interpretation rules, options, edge cases, troubleshooting |
-| `scripts/` | `analyze.py` (entry point), `fmp_client.py`, `fetch.py`, `market_calendar.py` (NYSE trading calendar), `indicators.py`, `regime.py`, `modules.py`, `levels.py`, `dividends.py` (ex-dividend dates), `macro.py` (scheduled US macro events), `signal_stats.py`, `price_action.py`, `candlesticks.py`, `chart_patterns.py` (head and shoulders, triangles, flags), `swings.py` (ATR swing points, swing structure, trendlines, Fibonacci), `scenarios.py` (conflicts, scenarios, risk), `chart.py`, `crosscheck.py`, `contract.py` (the ta-3.5 contract), `symbols.py` (ticker normalisation), `config.py` (every threshold) |
+| `scripts/` | `analyze.py` (entry point), `fmp_client.py`, `fetch.py`, `market_calendar.py` (NYSE trading calendar), `indicators.py`, `regime.py`, `modules.py`, `levels.py`, `dividends.py` (ex-dividend dates), `macro.py` (scheduled US macro events), `extended_hours.py` (the after-hours or pre-market price against the close), `signal_stats.py`, `price_action.py`, `candlesticks.py`, `chart_patterns.py` (head and shoulders, triangles, flags), `swings.py` (ATR swing points, swing structure, trendlines, Fibonacci), `scenarios.py` (conflicts, scenarios, risk), `chart.py`, `crosscheck.py`, `contract.py` (the ta-3.5 contract), `symbols.py` (ticker normalisation), `config.py` (every threshold) |
 | `contracts/` | `ta-3.5.schema.json`: every field of the contract other tools read instead of `metrics.json` (JSON Schema) |
 | `references/` | `report_template.md` (report structure), `methodology.md`, `signals.md`, `patterns.md` (chart patterns, price action and candlestick patterns) |
 | `ui/` | standard-library local web UI and the chart's JS/CSS |

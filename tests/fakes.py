@@ -7,6 +7,7 @@ from pathlib import Path
 import pandas as pd
 
 import config as C
+import extended_hours as EH
 import fetch
 import fmp_client
 from conftest import synthetic_bars
@@ -20,6 +21,7 @@ OFFICIAL_BASE = fmp_client.OFFICIAL_BASE
 HOLIDAY_FIXTURE = Path(__file__).resolve().parent / "data" / "nyse_holidays_fmp.json"
 NEXT_EX_DATE = "2026-10-26"        # the stock's declared ex-dividend date after NOW (6 sessions after it)
 SPY_NEXT_EX_DATE = "2026-12-18"    # SPY's (44 sessions after NOW: inside the position horizon only)
+AFTER_HOURS = pd.Timestamp("2026-10-16 17:42", tz=NY)  # time of the last extended-hours trade and quote before NOW
 
 
 @lru_cache(maxsize=None)
@@ -50,6 +52,22 @@ def quote_row(symbol):
             "volume": 1_000_000, "dayLow": 99.0, "dayHigh": 101.0, "yearHigh": 120.0, "yearLow": 80.0,
             "marketCap": 1e11, "priceAvg50": 98.0, "priceAvg200": 95.0, "exchange": "NASDAQ",
             "open": 99.5, "previousClose": 99.5, "timestamp": 1792180800}
+
+
+def epoch_ms(ts):
+    """FMP's extended-hours timestamps: epoch milliseconds."""
+    return int(pd.Timestamp(ts).timestamp() * 1000)
+
+
+def trade_row(symbol, price, at=AFTER_HOURS, size=100):
+    """FMP aftermarket-trade row."""
+    return {"symbol": symbol, "price": price, "tradeSize": size, "timestamp": epoch_ms(at)}
+
+
+def bid_ask_row(symbol, bid, ask, at=AFTER_HOURS):
+    """FMP aftermarket-quote row."""
+    return {"symbol": symbol, "bidSize": 3, "bidPrice": bid, "askSize": 5, "askPrice": ask, "volume": 1_000_000,
+            "timestamp": epoch_ms(at)}
 
 
 def earnings_rows(symbol):
@@ -127,10 +145,13 @@ class FakeClient:
 
     holidays-by-exchange serves FMP's recorded NYSE list (tests/data) within from..to; dividends the
     rows in `dividends` ({symbol: rows}, [] for other symbols); economic-calendar the `macro` rows
-    within from..to (by their UTC date), newest first. `blocked` restricts any endpoint."""
+    within from..to (by their UTC date), newest first; aftermarket-trade / -quote the rows in `extended`
+    ({symbol: (trade row, quote row)}, either None), by default 0.1% above the symbol's last close at
+    AFTER_HOURS. `blocked` restricts any endpoint."""
 
     def __init__(self, prices, profiles=None, quotes=None, earnings=None, adjusted=None,
-                 blocked=(), indicator_rows=None, base=OFFICIAL_BASE, holidays=None, dividends=None, macro=None):
+                 blocked=(), indicator_rows=None, base=OFFICIAL_BASE, holidays=None, dividends=None, macro=None,
+                 extended=None):
         self.prices, self.adjusted = prices, adjusted or {}
         self.profiles, self.quotes, self.earnings = profiles or {}, quotes or {}, earnings or {}
         self.blocked = set(blocked)            # endpoint or (endpoint, symbol) -> 403-style restriction
@@ -138,6 +159,7 @@ class FakeClient:
         self.holidays = list(nyse_holiday_rows() if holidays is None else holidays)
         self.dividends = dividends or {}
         self.macro = macro_rows() if macro is None else macro
+        self.extended = extended or {}
         self.base = base
         self.stats = {"network_calls": 0, "cache_hits": 0}
         self.restricted, self.errors, self.requests = [], [], []
@@ -174,7 +196,19 @@ class FakeClient:
                 return self.macro
             rows = [r for r in self.macro if self._within(r["date"], params)]
             return sorted(rows, key=lambda r: r["date"], reverse=True)
+        if endpoint in (EH.TRADE, EH.QUOTE):
+            row = self._extended(sym)[(EH.TRADE, EH.QUOTE).index(endpoint)]
+            return [row] if row else []
         raise fmp_client.FMPError(f"HTTP 404 on {endpoint}")
+
+    def _extended(self, sym):
+        """(trade row, quote row) of `sym`: the ones given, else a price 0.1% above its last close."""
+        if sym in self.extended:
+            return self.extended[sym]
+        if sym not in self.prices:
+            return None, None
+        price = round(float(self.prices[sym]["close"].iloc[-1]) * 1.001, 2)
+        return trade_row(sym, price), bid_ask_row(sym, round(price - 0.01, 2), round(price + 0.01, 2))
 
     @staticmethod
     def _within(date, params):

@@ -37,7 +37,9 @@ layouts and the wording rules.
 - **Data source.** Always name `data_source`. If it contains "third-party proxy", add: the data comes
   from a third-party proxy, not FMP's official server; verify key figures. If
   `meta.connection.tls_verify` is false, also say HTTPS certificate verification was off.
-- **Data warnings** go in the Snapshot section (`data_quality.warnings` lists them as text):
+- **Data warnings** go in the Snapshot section (`data_quality.warnings` lists all but the first as text):
+  - extended-hours move (`extended_hours.alert` true): always the first one, because every price measured from the
+    close may be void at the next open. The layout of section 1 says what to write;
   - partial bar (`data_quality.partial_bar_excluded`): the reason, and that today's bar was excluded;
   - stale data (`data_quality.stale.is_stale`; `data_quality.stale.business_days_behind` counts NYSE
     sessions);
@@ -95,6 +97,9 @@ the bracketed headings.
 - `snapshot.price` (the last complete close, dated `snapshot.price_date` = `as_of`) and
   `snapshot.change_1d_pct`;
 - `snapshot.quote_price` / `snapshot.quote_time` (FMP's latest quote; may be intraday);
+- `extended_hours` when `.available`: `.session` (`post_market` / `pre_market`), `.price`, `.time_ny`,
+  `.change_pct`, `.change_atr`, `.reference_close`, `.alert`, `.passed[*]` (`label`, `level`), `.quote_confirms`,
+  `.next_open`, `.notes`;
 - `data_source`;
 - `horizon` with `meta.config_snapshot.horizon.primary` (days) and `.stat_horizons`;
 - `snapshot.history.first_date` and `snapshot.history.bars`;
@@ -105,6 +110,19 @@ the bracketed headings.
 **Layout:** a two-column table (Item | Value), then the warnings from the rules above as a short
 bullet list, or "No data-quality warnings." Add the calendar line to that list only when the source is
 "rules".
+
+**Extended hours.** Give the price a row under the last close: "After hours (2026-10-16 17:42 New York) |
+4479.80 (+0.1%, +0.0 ATR from the close)", or "Pre-market" for `pre_market`.
+- With `alert` true, open the warning list with it: "**After-hours move:** ACME traded at 4,680.00 at 17:42 New York
+  time, +4.6% or +2.2 ATR from the close every number below is measured from. It has already passed the bull
+  trigger (4509.87) and the short side's structural stop (4558.04). A trigger still needs a daily close beyond
+  it, and all of these may be void at the next open (2026-10-19 09:30)." Name what is in `passed`, triggers and stops
+  first, and give its `notes`.
+- `quote_confirms` false: add that the last trade and the bid and ask disagree, so the price needs checking.
+- Never explain the move or say where it leads. When `event_risk.next_earnings.date` or
+  `event_risk.last_earnings.date` is `as_of` or the next session, say only that an earnings report is dated then.
+- `available` false: during a session leave it out (the check does not apply). When the endpoints are restricted,
+  failed or empty, one line with the `reason`: the run cannot tell whether the price has moved since the close.
 
 ### 2. Market context (市场环境)
 **Fields:**
@@ -478,6 +496,10 @@ Base 95% (±`band_95_k`σ). Below it, the scenario `text`s (translated), the bas
 caveat. Projection targets must be called "projections (no level beyond the trigger)". Present the bull
 and bear scenarios side by side; never say which one is more likely or favoured.
 
+**Extended hours:** when `extended_hours.alert` is true, open the section with one line: which triggers and target
+zones the extended-hours price has already passed (`extended_hours.passed`), or that it has passed none, and that a
+trigger counts only on a daily close beyond it. Change no level: they are the ones measured from the close.
+
 **Bands:** the 95% band is ±`band_95_k`σ (about 2.4σ), not ±2σ: fat tails mean ±2σ held only
 `coverage.within_2sd` of closes in calibration. Never call ±2σ a 95% range. Give each band's coverage
 ("the 1σ band held 68% of 10-day closes in calibration"). The bull and bear triggers and their level
@@ -510,6 +532,10 @@ ex-dividend note included: a long-side stop closer to the price than the dividen
 several) can be touched by the ex-dividend drops alone, and the bands and touch rates assume zero drift, so
 they leave those drops out.
 
+**Extended hours:** when `extended_hours.alert` is true, add a note: the entry reference is the last close, and the
+price has since moved away from it. Name the stops and targets in `extended_hours.passed`: a stop there would fill
+near the open, beyond its level, so the example's risk no longer holds.
+
 **Framing:** say this shows what a 1% risk on a hypothetical $100,000 account would mean. It is not
 a suggestion to trade. Say what the touch rates mean: how often ordinary moves reached that price within
 the horizon in the calibration sample, not a forecast for this stock. A reward/risk ratio below 1 with a
@@ -529,7 +555,7 @@ about a third of the time, the 95% band stop about 4%).
   MACD, RSI, ATR, ADX, Bollinger, the trend votes and weekly direction, the 52-week high and low, levels,
   candles and price action) uses prices that are not dividend-adjusted and drop by each dividend. Quote the
   regime's dividend note here too when there is one. Macro event times are FMP's, converted to New York
-  time.
+  time. The extended-hours price (`extended_hours.source`) is only compared with the close; no other number uses it.
 - **Signal caveats:** one line, pointing to section 7.
 - **Notes:** any `meta.notes`, and `meta.errors` if non-empty (say which module failed; its numbers
   are absent).
@@ -551,9 +577,10 @@ technical analysis for information only, not investment advice.* Chinese: *仅�
 |---|---|
 | Name / exchange | ACME Inc. · NASDAQ · Technology / Software |
 | Last close (2026-10-16) | 4475.34 (-1.4% on the day) |
+| After hours (2026-10-16 17:42 New York) | 4479.80 (+0.1%, +0.0 ATR from the close) |
 | Data source | FMP stable API (official) |
 | Horizon | swing: 10-day primary horizon; signal stats at 5/10/20 days |
-| History used | 7,839 bars since 1996-10-01 · 13 API calls |
+| History used | 7,839 bars since 1996-10-01 · 15 API calls |
 
 - No data-quality warnings.
 
@@ -688,7 +715,7 @@ Illustrative arithmetic, not a recommendation.
 - Approximations: daily-bar anchored VWAP and volume profile; two-day earnings move; gaps down on
   ex-dividend bars net of the dividend, while the indicators, trend votes, 52-week range, levels, candles
   and price action use prices that are not dividend-adjusted; macro event times as FMP publishes them, in
-  New York time.
+  New York time. The after-hours price is only compared with the close.
 - Definitions: references/methodology.md, references/signals.md and references/patterns.md. Interactive
   charts: chart.html (indicators, price action, candlestick patterns).
 

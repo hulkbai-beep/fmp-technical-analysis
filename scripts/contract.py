@@ -7,10 +7,10 @@ version fields are only ever added, and renaming or removing one means a new maj
 normalises facts and judges nothing (no "buy", no target of its own). contracts/ta-3.5.schema.json describes every
 field; tests/test_contract.py checks both.
 
-Blocks that do not depend on the horizon (data quality, market, event, dividend, macro, volatility, extension,
-trend, regime, RS, flow, weekly, price-action context) sit at the top; what does (conflicts, levels, scenarios,
-stops, earnings, the ex-dividend date and macro events inside the horizon, signal and pattern statistics) sits
-under horizons.swing and horizons.position.
+Blocks that do not depend on the horizon (data quality, the extended-hours price, market, event, dividend, macro,
+volatility, extension, trend, regime, RS, flow, weekly, price-action context) sit at the top; what does (conflicts,
+levels, scenarios, stops, the prices the extended-hours move has passed, earnings, the ex-dividend date and macro
+events inside the horizon, signal and pattern statistics) sits under horizons.swing and horizons.position.
 
   python scripts/contract.py SWING/metrics.json POSITION/metrics.json [-o contract.json]
   python scripts/analyze.py TICKER --contract contract.json     (runs the other horizon from the cache)
@@ -47,7 +47,8 @@ CONTRACT = "ta-3.5"   # 1.1 adds event.last_earnings*, targets' kind; 1.2 levels
 #                       entry / signal_bar / variant / at_level / level / range_third / line on price-action
 #                       patterns, context_only.pa_state_pending, climax, breakout_mode, last_breakout, last_wedge,
 #                       last_double, last_mtr, and channel_line on each trendline;
-#                       3.5 horizons.*.fibonacci and horizons.*.chart_patterns (no existing field changes)
+#                       3.5 horizons.*.fibonacci, horizons.*.chart_patterns, extended_hours and
+#                       horizons.*.extended_hours_passed (no existing field changes)
 HORIZONS = ("swing", "position")
 MACRO_EVENT_KEYS = ("id", "label", "tier", "date", "time_ny", "timing", "session", "trading_days_to")
 MACRO_BRIEF_KEYS = ("id", "label", "tier", "date", "time_ny", "timing", "trading_days_to")
@@ -189,6 +190,20 @@ def _dividend(dv):
             "next_ex_date": nx.get("date"), "next_amount": _num(nx.get("amount")),
             "next_amount_pct": _num(nx.get("amount_pct")), "next_trading_days_to": nx.get("trading_days_to"),
             "last_ex_date": la.get("date"), "last_amount": _num(la.get("amount"))}
+
+
+def _seen(m) -> tuple:
+    """The extended-hours price a run saw and its time; (None, None) without one."""
+    return tuple(_get(m, "extended_hours", k) for k in ("price", "time_ny"))
+
+
+def _extended(eh):
+    """3.5: the last after-hours or pre-market price against the close every other field uses (metrics extended_hours).
+    Which of a horizon's prices it has passed is under horizons.*."""
+    nums = ("price", "reference_close", "dividend", "change_pct", "change_atr", "alert_atr")
+    return {"available": isinstance(eh, dict) and bool(eh.get("available")), "reason": _reason(eh),
+            **{k: _get(eh, k) for k in ("session", "time_ny", "basis", "next_open", "alert", "quote_confirms")},
+            **{k: _num(_get(eh, k)) for k in nums}}
 
 
 def _contract_tier(e) -> bool:
@@ -454,10 +469,12 @@ def _evidence(entries, primary, source=None):
     return out
 
 
-def _horizon(m):
+def _horizon(m, same_price=True):
+    """What depends on the horizon, from its run. same_price: this run saw the extended-hours price the contract gives, so
+    its list of prices that move has passed belongs to it."""
     cf, lv, sn, rk = _mod(m, "conflicts"), _mod(m, "levels"), _mod(m, "scenarios"), _mod(m, "risk")
     sig, pa, cs, er = m.get("signals") or {}, m.get("price_action") or {}, m.get("candlesticks") or {}, _mod(m, "event_risk")
-    dv, me = _mod(m, "dividends"), _mod(m, "macro_events")
+    dv, me, eh = _mod(m, "dividends"), _mod(m, "macro_events"), _mod(m, "extended_hours")
     macro_in = None if not me or me.get("within_horizon") is None else \
         [_pick(e, MACRO_BRIEF_KEYS) for e in me["within_horizon"] if _contract_tier(e)]
     primary = int(_num(sig.get("primary_horizon")) or _num(_get(cf, "primary_horizon")) or 0)
@@ -499,6 +516,8 @@ def _horizon(m):
         "signals": _evidence(sig.get("active"), primary),
         "patterns": _evidence(pa.get("active"), primary, "price_action") + _evidence(cs.get("active"), primary, "candlesticks"),
         "chart_patterns": _chart_patterns(m.get("chart_patterns"), primary),
+        "extended_hours_passed": None if not eh or not same_price else [{"id": p.get("id"), "level": _num(p.get("level"))}
+                                                                        for p in eh.get("passed") or []],
     }
 
 
@@ -529,6 +548,13 @@ def build(swing: dict, position: dict) -> dict:
         warnings.append(f"illiquid: {dq['illiquid_reason']}")
     if dq["spac_like_start"]:
         warnings.append("history starts like a pre-merger SPAC shell; consider --history-start")
+    # two saved runs can lie hours apart and the stock can move after the close in between: the later run counts
+    late = max((swing, position), key=lambda x: _get(x, "meta", "fetched_at") or "")
+    if _seen(swing) != _seen(position):
+        warnings.append("the swing and position runs saw different extended-hours prices; the later run's is used and the "
+                        "other horizon's extended_hours_passed is null")
+    if _get(late, "extended_hours", "warning"):
+        warnings.append(late["extended_hours"]["warning"])
     unavailable = {}
     for x in (swing, position):
         for k, why in (_get(x, "meta", "modules_unavailable") or {}).items():
@@ -557,6 +583,7 @@ def build(swing: dict, position: dict) -> dict:
         "event": event,
         "dividend": _dividend(m.get("dividends")),
         "macro": _macro(m.get("macro_events")),
+        "extended_hours": _extended(late.get("extended_hours")),
         "volatility": _volatility(_mod(m, "volatility")),
         "extension": _extension(_mod(m, "mean_reversion")),
         "trend": _trend(_mod(m, "trend_momentum"), _mod(m, "levels")),
@@ -565,7 +592,8 @@ def build(swing: dict, position: dict) -> dict:
         "flow": _flow(_mod(m, "volume_flow")),
         "weekly": _weekly(_mod(m, "multi_timeframe")),
         "context_only": _context(m.get("price_action"), m.get("candlesticks")),
-        "horizons": {"swing": _horizon(swing), "position": _horizon(position)},
+        "horizons": {"swing": _horizon(swing, _seen(swing) == _seen(late)),
+                     "position": _horizon(position, _seen(position) == _seen(late))},
         "skipped": dict(_get(m, "meta", "skipped") or {}),
         "modules_unavailable": unavailable,
         "restricted": list(_get(m, "meta", "restricted") or []),

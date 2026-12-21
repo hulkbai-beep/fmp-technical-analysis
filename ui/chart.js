@@ -1,6 +1,7 @@
 // Technical-analysis chart for chart.html and the local app (ui/index.html): hand-drawn SVG, no
 // libraries. TAChart.render(root, data) draws the header, the main chart (candles, SMAs, anchored
-// VWAPs, support/resistance zones, earnings markers, volume-profile sidebar, volume / RSI / RS
+// VWAPs, support/resistance zones, earnings and ex-dividend markers, the scheduled events after the
+// last candle, volume-profile sidebar, volume / RSI / RS
 // sub-panels), chart 2 (price action after Al Brooks), chart 3 (candlestick patterns) and the side
 // panels from the JSON that scripts/chart.py builds. Every number shown comes from that JSON; this
 // file only lays it out (weekly candles are precomputed too).
@@ -150,9 +151,11 @@
     const hz = m.horizon ? `${t(m.horizon)} · ${m.primary_horizon} ${I18N.lang() === "zh" ? "日" : "d"}` : "";
     const tile = (key, val, sub = "", cls = "") =>
       `<div class="ta-stat"><div class="k">${esc(key)}</div><div class="v ${cls}">${val}</div>${sub ? `<div class="s">${sub}</div>` : ""}</div>`;
-    const ne = k.next_earnings;
+    const ne = k.next_earnings, eh = d.extended_hours?.available ? d.extended_hours : null;
+    const change = x => `<span class="${pctCls(x)}">${esc(fmtPct(x, 2, true))}</span>`;
     const tiles = [
-      tile(t("k_price"), esc(fmtPx(k.price)), `<span class="${pctCls(k.change_pct)}">${esc(fmtPct(k.change_pct, 2, true))}</span>`),
+      tile(t("k_price"), esc(fmtPx(k.price)), change(k.change_pct) + (eh ? `<div title="${esc(t("ny_time", eh.time_ny))}">` +
+        `${esc(t("k_" + eh.session))} ${esc(fmtPx(eh.price))} ${change(eh.change_pct)}</div>` : "")),
       tile(t("k_atr"), esc(fmtPx(k.atr14)), esc(fmtPct(k.atr_pct, 2))),
       tile(t("k_rsi"), esc(fmtNum(k.rsi14, 1))),
       tile(t("k_rvol"), esc(fmtNum(k.rvol, 2))),
@@ -164,7 +167,15 @@
     return `<div class="ta-head"><h1 class="ta-ticker">${esc(m.ticker)}</h1>${m.name ? `<span class="ta-name">${esc(m.name)}</span>` : ""}
         ${hz ? `<span class="ta-badge">${esc(hz)}</span>` : ""}${m.is_etf ? `<span class="ta-badge">${esc(t("etf"))}</span>` : ""}</div>
       <div class="ta-sub">${esc(t("as_of"))} ${esc(m.as_of)} · ${esc(t("source"))}: ${esc(m.data_source)}</div>
-      <div class="ta-stats">${tiles.join("")}</div>`;
+      <div class="ta-stats">${tiles.join("")}</div>${eh?.alert ? extendedHtml(eh, m) : ""}`;
+  }
+  // the extended-hours warning: the price has left the close every reading uses, and which of the run's own prices it has passed
+  function extendedHtml(eh, m) {
+    const name = p => { const z = /^(bull|bear)_zone_(\d+)$/.exec(p.id); return z ? t("eh_" + z[1] + "_zone", +z[2]) : tv("eh_", p.id); };
+    const passed = (eh.passed || []).map(p => `${name(p)} ${fmtPx(p.level)}`).join(t("sep")), trigger = (eh.passed || []).some(p => /_trigger$/.test(p.id));
+    return `<div class="ta-warn ta-eh"><b>${esc(t("eh_head", t("k_" + eh.session)))}</b>
+      ${esc(t("eh_warn", t("k_" + eh.session), fmtPx(eh.price), eh.time_ny, fmtPct(Math.abs(eh.change_pct), 1), fmtNum(Math.abs(eh.change_atr), 1), eh.change_pct > 0, m.as_of, fmtPx(eh.reference_close), eh.next_open, eh.dividend > 0))}
+      ${passed ? esc(t("eh_passed", passed, trigger)) : ""} ${eh.quote_confirms === false ? esc(t("eh_unconfirmed")) : ""}</div>`;
   }
 
   // swing structure (Dow theory): state, the last high and low against the ones before, the price that ends it
@@ -341,6 +352,10 @@
     if (prep.cps.some(q => q.older)) items.push({ key: "patterns_old", label: t("lg_patterns_old"), color: "var(--cp)", sw: "", title: t("cp_title_old") });
     if (d.volume_profile?.available) items.push({ key: "vp", label: t("lg_vp"), color: "var(--va)", sw: "box" });
     if ((d.earnings_dates || []).length) items.push({ key: "earnings", label: t("lg_earnings"), color: "var(--text)", sw: "box" });
+    const ev = d.events || {};
+    if ((ev.ex_dividends || []).length) items.push({ key: "exdiv", label: t("lg_exdiv"), color: "var(--muted)", sw: "box", title: t("exdiv_title") });
+    if ((ev.macro || []).length) items.push({ key: "macro", label: t("lg_macro"), color: "var(--text)", sw: "dash", title: t("macro_title", ev.horizon_days, ev.macro_tier) });
+    if (d.extended_hours?.alert) items.push({ key: "extended", label: t("k_" + d.extended_hours.session), color: "var(--eh)", sw: "dash" });
     return items;
   }
 
@@ -413,6 +428,10 @@
   }
 
   // ------------------------------------------------------------------ chart drawing
+  const earningsTip = e => e.kind === "next" ? t("e_next", e.date) + (isNum(e.calendar_days) ? " · " + t("days_away", e.calendar_days, e.trading_days_est) : "") : t("e_past", e.date);
+  const exdivTip = e => (e.kind === "next" ? t("d_next", e.date) : t("d_past", e.date)) + (isNum(e.amount) ? " · " + t("d_amount", +e.amount.toPrecision(4)) : "") +
+    (isNum(e.calendar_days) ? " · " + t("days_away", e.calendar_days, e.trading_days_to) : "");
+
   function draw(st, W) {
     const d = st.data, prep = st.prep, on = k => isOn(st.vis, k);
     const box = st.box;
@@ -423,8 +442,11 @@
     (d.levels?.resistances || []).forEach((x, i) => levels.push({ ...x, tag: "R" + (i + 1), side: "r" }));
     (d.levels?.supports || []).forEach((x, i) => levels.push({ ...x, tag: "S" + (i + 1), side: "s" }));
     if (d.levels?.current_zone) levels.push({ ...d.levels.current_zone, tag: "Z", side: "z" });   // the zone the close is in
-    const SIDE = { s: ["supports", "--up"], r: ["resistances", "--down"], z: ["current", "--mid"] };
-    const shown = levels.filter(x => on(SIDE[x.side][0]));
+    // the extended-hours price is marked once it has left the close (the warning)
+    const eh = d.extended_hours || {};
+    if (eh.alert) levels.push({ price: eh.price, tag: t("tag_" + eh.session), side: "x" });
+    const SIDE = { s: ["supports", "--up"], r: ["resistances", "--down"], z: ["current", "--mid"], x: ["extended", "--eh"] };
+    let shown = levels.filter(x => on(SIDE[x.side][0]));
     const tagText = x => W < 560 ? x.tag : `${x.tag} ${fmtPx(x.price)}`;
     // axis text uses tabular figures; the canvas measures proportional ones, so measure every digit as 0
     const tabW = s => measure(String(s).replace(/\d/g, "0"), 11, 650);
@@ -433,7 +455,24 @@
     const AX = Math.max(W < 420 ? 48 : 58, Math.ceil(tagW), Math.ceil(chipW)), VPW = vpOn ? (W >= 900 ? 96 : W >= 560 ? 68 : 40) : 0, GAP = vpOn ? 4 : 8;
     const PW = Math.max(80, W - AX - VPW - GAP), XV = PW + GAP, XA = XV + VPW + 6;
 
-    const view = currentView(st), vDays = view.i1 - view.i0 + 1;
+    // the area right of the last candle: the events scheduled in the next `days` sessions, evenly spaced on a scale of its
+    // own. The candles get the rest of the plot, CW wide.
+    const ev = d.events || {}, days = ev.horizon_days || 0, ahead = k => isNum(k) && k >= 1 && k <= days;
+    const nextOf = (key, list) => on(key) ? (list || []).find(e => e.kind === "next") : null;
+    const nextD = nextOf("exdiv", ev.ex_dividends), nextE = nextOf("earnings", d.earnings_dates);
+    const coming = (on("macro") ? ev.macro || [] : []).filter(m => ahead(m.trading_days_to)).map(m => ({ k: m.trading_days_to, date: m.date,
+      name: tv("mc_", m.id), minor: m.tier > 1, tip: t("macro_tip", tv("mcl_", m.id), m.date, m.time_ny, m.trading_days_to) }));
+    if (ahead(nextD?.trading_days_to)) coming.push({ k: nextD.trading_days_to, date: nextD.date, name: t("lg_exdiv"), tip: exdivTip(nextD) });
+    const narrow = W < 560, FW0 = !coming.length ? 0 : W >= 900 ? 128 : narrow ? 56 : 100;
+    // panning back slides that area out to the right: the bars keep their width and more of them come into view
+    const nominal = currentView(st), vDays = nominal.i1 - nominal.i0 + 1, N = prep.daily.length, perDay = (PW - FW0) / vDays;
+    const view = { i0: nominal.i0, i1: Math.min(N - 1, nominal.i0 + Math.max(vDays, FW0 ? Math.floor(PW / perDay) : 0) - 1) };
+    const FW = FW0 && view.i1 === N - 1 ? Math.max(0, PW - (N - view.i0) * perDay) : 0, CW = PW - FW;
+    if (view.i1 < N - 1) shown = shown.filter(x => x.side !== "x");
+    if (FW && ahead(nextE?.trading_days_est)) coming.push({ k: nextE.trading_days_est, date: nextE.date, name: t("lg_earnings"), tip: earningsTip(nextE) });
+    coming.sort((a, b) => a.k - b.k || (a.minor ? 1 : 0) - (b.minor ? 1 : 0));
+    const fx = k => CW + 5 + (FW0 - 10) * (k - 0.5) / days, inArea = k => FW > 0 && ahead(k) && fx(k) <= PW - 4;
+
     const tooNarrow = PW / vDays < MIN_PX_PER_DAY;
     const weeklyDefault = d.default_timeframe === "weekly" && vDays > WEEKLY_MIN_DAYS;
     const tf = prep.weekly.length && (st.userTf || (weeklyDefault || tooNarrow ? "weekly" : "daily")) === "weekly" ? "weekly" : "daily";
@@ -442,17 +481,21 @@
     st.root.querySelectorAll(".ta-tf button").forEach(b => b.classList.toggle("on", b.dataset.tf === tf));
     st.root.querySelectorAll(".ta-range button").forEach(b => {
       const r = rangeView(prep.daily, b.dataset.r);
-      b.classList.toggle("on", r.i0 === view.i0 && r.i1 === view.i1);
+      b.classList.toggle("on", r.i0 === nominal.i0 && r.i1 === nominal.i1);
     });
     const tfNote = st.root.querySelector(".ta-tfnote");
     tfNote.textContent = st.auto ? `(${t("auto")})` : "";
     tfNote.title = st.auto ? t("auto_weekly") : "";
     st.root.querySelector(".ta-wknote").hidden = tf !== "weekly";
+    const evNote = st.root.querySelector(".ta-evnote");
+    evNote.hidden = !FW;
+    // a narrow chart has no room for the dates, so the note lists them
+    evNote.textContent = t("ev_note", days, ev.macro_listed_through) + (narrow ? " " + t("ev_list", coming.map(e => `${e.date.slice(5)} ${e.name}`).join(t("sep"))) : "");
 
     const d0 = prep.daily[view.i0].d, d1 = prep.daily[view.i1].d;
     const bars = tf === "weekly" ? prep.weekly.filter(w => w.d >= d0 && (w.start || w.d) <= d1) : prep.daily.slice(view.i0, view.i1 + 1);
-    const n = bars.length, slot = PW / n;
-    st.geom = { PW, vDays };
+    const n = bars.length, slot = CW / n;
+    st.geom = { PW: PW - FW0, vDays };
     const cx = i => slot * (i + 0.5);
     const bw = Math.max(1, Math.min(13, Math.round(slot * 0.7)));
     const bx = i => Math.round(cx(i) - bw / 2), wx = i => bx(i) + Math.floor(bw / 2) + 0.5;
@@ -463,13 +506,16 @@
     ];
 
     // ---- main price scale: candles, plus visible lines / levels that sit reasonably close
-    const viewH = global.innerHeight || 900, HT = 18, HS = W < 560 ? 54 : 68, LANE = 18;
+    // earnings and ex-dividend dates each get a lane of badges under the price panel
+    const lanes = [["earnings", "E", d.earnings_dates, earningsTip, "trading_days_est"], ["exdiv", "D", ev.ex_dividends, exdivTip, "trading_days_to"]]
+      .filter(([key, , list]) => on(key) && (list || []).length);
+    const viewH = global.innerHeight || 900, HT = 18, HS = W < 560 ? 54 : 68, LANE = 18, LANES = LANE * Math.max(1, lanes.length);
     const fsEl = global.document.fullscreenElement, fs = fsEl?.contains(box);
     // full screen: the price panel takes the screen height (the sub-panels scroll into view below it);
     // the box's offset is taken inside the scrolled full-screen card, so scrolling does not change it
     const boxTop = fs ? box.getBoundingClientRect().top - fsEl.getBoundingClientRect().top + fsEl.scrollTop : 0;
     const top = 8, HM = fs ? Math.round(Math.max(Math.min(W * 0.7, viewH - boxTop - top - 120),
-                                                 Math.min(280, Math.max(160, viewH - boxTop - top - LANE - 30))))
+                                                 Math.min(280, Math.max(160, viewH - boxTop - top - LANES - 30))))
       : Math.round(Math.max(280, Math.min(W * 0.5, viewH * 0.66, 760)));
     let lo0 = Infinity, hi0 = -Infinity;
     for (const b of bars) { if (b.l < lo0) lo0 = b.l; if (b.h > hi0) hi0 = b.h; }
@@ -531,7 +577,11 @@
     const tags = [];
     for (const x of shown) {
       const col = SIDE[x.side][1];
-      if (inMain(x.price)) {
+      if (x.side === "x" && inMain(x.price)) {
+        const yl = Math.round(y(x.price)) + 0.5;      // from the last candle to the axis
+        fore += `<line x1="${(cx(n - 1) + bw / 2 + 1).toFixed(1)}" x2="${PW}" y1="${yl}" y2="${yl}" stroke="var(--eh)" stroke-width="1.5" stroke-dasharray="4 3"/>`;
+        tags.push({ y: y(x.price), at: y(x.price), up: isAbove(x), price: x.price, text: tagText(x), cls: x.side, title: `${x.tag} ${fmtPx(x.price)}` });
+      } else if (inMain(x.price)) {
         const y1 = y(Math.max(x.zone_high, x.price)), y2 = y(Math.min(x.zone_low, x.price));
         const h = Math.max(4, y2 - y1), yt = (y1 + y2 - h) / 2, yl = Math.round(y(x.price)) + 0.5;
         zones += `<rect x="0" y="${yt.toFixed(1)}" width="${PW}" height="${h.toFixed(1)}" fill="var(${col}-zone)"/>` +
@@ -573,28 +623,41 @@
     back = ticks.map(([yy]) => `<line x1="0" x2="${XV + VPW}" y1="${yy}" y2="${yy}" stroke="var(--grid)"/>`).join("") + back;
     for (const [yy, label] of free(ticks)) back += `<text x="${XA}" y="${yy + 4}">${label}</text>`;
 
-    // earnings: dotted lines in the price panel and E badges on a lane under it (time axis)
-    const laneY = top + HM + LANE / 2 + 2;
+    // earnings (E) and ex-dividend dates (D): badges on their lanes, small ticks where they would overlap; a report also
+    // gets a dotted line in the price panel. The next one sits in the area after the last candle, or at the right edge.
     const viewIndex = date => { let a = 0, b = n - 1; if (!n || date > bars[b].d || date < (bars[0].start || bars[0].d)) return -1; while (a < b) { const m = (a + b) >> 1; if (bars[m].d < date) a = m + 1; else b = m; } return a; };
     let badges = "";
-    const pastX = [];
-    if (on("earnings")) {
-      for (const e of d.earnings_dates || []) {
-        const tip = e.kind === "next" ? t("e_next", e.date) + (isNum(e.calendar_days) ? " · " + t("days_away", e.calendar_days, e.trading_days_est) : "") : t("e_past", e.date);
-        if (e.kind === "past") {
-          const i = viewIndex(e.bar_date || e.date);
-          if (i < 0) continue;
-          const xx = Math.round(cx(i)) + 0.5;
-          back += `<line x1="${xx}" x2="${xx}" y1="${top}" y2="${top + HM}" stroke="var(--faint)" stroke-dasharray="2 3" opacity=".7"/>`;
-          pastX.push(xx);
-          badges += `<g><title>${esc(tip)}</title><circle cx="${xx}" cy="${laneY}" r="7" fill="var(--card)" stroke="var(--text)"/><text class="e" x="${xx}" y="${laneY + 3.5}" text-anchor="middle">E</text></g>`;
-        } else {
-          const xx = PW - 8, label = "→" + e.date.slice(5), left = xx - 11 - measure(label, 10, 700);
-          const fits = pastX.every(px => px + 9 < left || px - 9 > xx + 8);
-          badges += `<g><title>${esc(tip)}</title>${fits ? `<text class="e" x="${xx - 11}" y="${laneY + 3.5}" text-anchor="end">${esc(label)}</text>` : ""}` +
-            `<circle cx="${xx}" cy="${laneY}" r="7" fill="var(--card)" stroke="var(--text)" stroke-dasharray="2 2"/><text class="e" x="${xx}" y="${laneY + 3.5}" text-anchor="middle">E</text></g>`;
-        }
+    lanes.forEach(([key, letter, list, tipOf, kField], row) => {
+      const laneY = top + HM + LANE * (row + 0.5) + 2, cls = key === "exdiv" ? "e d" : "e", col = key === "exdiv" ? "var(--muted)" : "var(--text)";
+      const badge = (xx, e, dash, extra = "") => `<g><title>${esc(tipOf(e))}</title>${extra}<circle cx="${xx}" cy="${laneY}" r="7" fill="var(--card)" stroke="${col}"${dash ? ` stroke-dasharray="2 2"` : ""}/>` +
+        `<text class="${cls}" x="${xx}" y="${laneY + 3.5}" text-anchor="middle">${letter}</text></g>`;
+      const past = list.filter(e => e.kind === "past").map(e => [viewIndex(e.bar_date || e.date), e]).filter(([i]) => i >= 0).map(([i, e]) => [Math.round(cx(i)) + 0.5, e]);
+      const tight = past.some(([xx], i) => i && xx - past[i - 1][0] < 15);
+      for (const [xx, e] of past) {
+        if (key === "earnings") back += `<line x1="${xx}" x2="${xx}" y1="${top}" y2="${top + HM}" stroke="var(--faint)" stroke-dasharray="2 3" opacity=".7"/>`;
+        badges += tight ? `<g><title>${esc(tipOf(e))}</title><rect x="${xx - 1.5}" y="${laneY - 5}" width="3" height="10" rx="1" fill="${col}"/></g>` : badge(xx, e, false);
       }
+      for (const e of list.filter(x => x.kind === "next")) {
+        if (inArea(e[kField])) { badges += badge(Math.round(fx(e[kField])) + 0.5, e, true); continue; }
+        const xx = PW - 8, label = "→" + e.date.slice(5), left = xx - 11 - measure(label, 10, 700);
+        const fits = past.every(([px]) => px + 9 < left || px - 9 > xx + 8);
+        badges += badge(xx, e, true, fits ? `<text class="${cls}" x="${xx - 11}" y="${laneY + 3.5}" text-anchor="end">${esc(label)}</text>` : "");
+      }
+    });
+
+    // the scheduled events: one label per event from the top down in date order, each with a dashed line at its session
+    if (FW) {
+      const xz = Math.round(CW) + 0.5, RH = 14, rows = Math.floor((HM - 34) / RH), wide = s => measure(s.replace(/\d/g, "0"), 10.5, 650);
+      back += `<rect x="${CW}" y="${top}" width="${FW}" height="${HM}" fill="var(--band)"/><line x1="${xz}" x2="${xz}" y1="${top}" y2="${top + HM}" stroke="var(--border)"/>`;
+      let row = 0;
+      for (const e of coming.filter(x => inArea(x.k))) {
+        const text = narrow ? (e.minor ? "" : e.name) : `${e.date.slice(5)} ${e.name}`;
+        const xx = Math.round(fx(e.k)) + 0.5, yy = top + 13 + row * RH, lx = Math.min(xx + 3, PW - 4 - wide(text)), labelled = text && row < rows && lx >= CW;
+        back += `<line x1="${xx}" x2="${xx}" y1="${labelled ? yy + 3 : top}" y2="${top + HM}" stroke="var(${e.minor ? "--faint" : "--muted"})" stroke-dasharray="3 3" opacity="${e.minor ? ".6" : ".9"}"/>`;
+        if (labelled) { badges += `<text class="ev halo${e.minor ? " minor" : ""}" x="${lx.toFixed(1)}" y="${yy}"><title>${esc(e.tip)}</title>${esc(text)}</text>`; row++; }
+      }
+      const cap = t("ev_area", days);
+      if (FW >= measure(cap, 10) + 4) badges += `<text class="ev minor halo" x="${(CW + FW / 2).toFixed(1)}" y="${top + HM - 6}" text-anchor="middle">${esc(cap)}</text>`;
     }
 
     // candles
@@ -674,7 +737,7 @@
         const below = q.kind === "hs_bottom" || q.kind === "bear_flag";
         const ext = [...q.pts, ...q.segs.flat()].reduce((a, c) => (below ? c[1] < a[1] : c[1] > a[1]) ? c : a);
         const name = cpName(q), w = measure(name, 11, 650);
-        const tx = Math.max(w / 2 + 2, Math.min(PW - w / 2 - 2, xOf(ext[0])));
+        const tx = Math.max(w / 2 + 2, Math.min(CW - w / 2 - 2, xOf(ext[0])));
         let ty = y(ext[1]) + (below ? 16 : -8);
         for (let k = 0; k < 4 && used.some(([ux, uy, uw]) => Math.abs(ux - tx) < (uw + w) / 2 + 4 && Math.abs(uy - ty) < 13); k++) ty += below ? 13 : -13;
         ty = Math.max(top + 10, Math.min(top + HM - 4, ty));
@@ -689,7 +752,7 @@
       `<text class="chip" x="${XA}" y="${lastY + 4}">${esc(fmtPx(last.c))}</text>`;
 
     // ---- sub-panels: volume, RSI(14), RS vs SPY
-    let cur = top + HM + LANE + 8;
+    let cur = top + HM + LANES + 8;
     const panels = [];
     const addPanel = key => { const p = { key, ty: cur + 12, y0: cur + HT, h: HS }; cur = p.y0 + HS + 8; panels.push(p); return p; };
     let sub = "";
@@ -736,7 +799,7 @@
     }
     const bottom = cur - 8;
 
-    const [timeGrid, axis] = timeAxis(bars, cx, PW, top, bottom, tf);
+    const [timeGrid, axis] = timeAxis(bars, cx, CW, top, bottom, tf);
     back += timeGrid;
     const H = bottom + 22;
 
@@ -1253,6 +1316,7 @@
           </div>
           <div class="ta-readout"></div>
           <div class="ta-chartbox"></div>
+          <p class="ta-note ta-evnote" hidden></p>
           <p class="ta-note ta-wknote" hidden>${esc(t("weekly_note"))}</p>
           <p class="ta-note">${esc(t("approx"))}${vp.available && vp.lookback_bars ? " " + esc(t("vp_window", vp.lookback_bars, vp.window_start ?? "")) : ""}</p>
           <p class="ta-note">${esc(t("kb_hint"))}</p>

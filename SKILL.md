@@ -6,12 +6,13 @@ description: Technical analysis of one US-listed stock or ETF from Financial Mod
 # Technical analysis (FMP)
 
 `scripts/analyze.py` fetches daily bars, benchmarks, earnings and ex-dividend dates, the NYSE holiday
-list and the US economic calendar from FMP, computes every number and writes `metrics.json` plus a
-self-contained `chart.html` with three charts: indicators with levels, Fibonacci and classic chart
-patterns; price action after Al Brooks; and candlestick patterns. Claude then writes `report.md` from `metrics.json` only, following
-`references/report_template.md`. Python does the arithmetic; Claude does the explaining. The output
-describes conditions and historical base rates. It carries no scores, ratings or overall bias, and it
-is not advice.
+list, the US economic calendar and, between a close and the next open, the last extended-hours price from
+FMP. It computes every number and writes `metrics.json` plus a self-contained `chart.html` with three
+charts: indicators with levels, Fibonacci, classic chart patterns and the dates of earnings, ex-dividends
+and macro events; price action after Al Brooks; and candlestick patterns. Claude then writes `report.md`
+from `metrics.json` only, following `references/report_template.md`. Python does the arithmetic; Claude
+does the explaining. The output describes conditions and historical base rates. It carries no scores,
+ratings or overall bias, and it is not advice.
 
 ## Setup (once)
 
@@ -54,8 +55,9 @@ is not advice.
    - Output goes to `./ta-output/<TICKER>_<as_of>/` by default.
    - Add `--contract PATH` only when another tool needs the ta-3.5 contract: the other horizon also runs,
      from the cache, and the contract covers both (see "Contract for other tools").
-   - An uncached run makes 13 API calls for a stock, 11 for an ETF and 10 for SPY. A same-day
-     re-run makes 0.
+   - An uncached run makes 13 API calls for a stock, 11 for an ETF and 10 for SPY, plus 2 for the
+     extended-hours price when it runs between a close and the next open. A same-day re-run makes 0, or
+     only those 2 once they are more than 5 minutes old.
    - Exit codes: 0 means OK, 1 a data or symbol problem, 2 an API key problem. Relay the message
      printed on stderr.
 3. **Read `metrics.json`.** Skip the bulky parts listed in the template (`levels.candidates`,
@@ -65,6 +67,8 @@ is not advice.
    exactly: 12 sections in fixed order, the exact key paths and its wording rules. Write it in the
    user's language.
 5. **Reply** with a short summary:
+   - when `extended_hours.alert` is true, that first: the price and its New York time, how far it is from the
+     close (% and ATR), and which triggers, stops and targets it has already passed (`passed`);
    - the regime, with the dividend note from `regime.notes` when there is one, and the conflicts;
    - the nearest support and resistance, and the zone the close is in when `levels.current_zone` is set,
      labelled reference only (仅供参考);
@@ -180,6 +184,16 @@ is not advice.
 - **Closing bar:** the price is the last *complete* close. Before 16:15 New York time (13:15 on an
   early-close day such as the day after Thanksgiving), today's bar is excluded
   (`data_quality.partial_bar_excluded`).
+- **Extended-hours price** (`extended_hours`): between a close and the next open, the last after-hours or
+  pre-market price is compared with the close. No other number uses it.
+  - `alert` true (more than 1 ATR away): put it at the top of the report and the reply. Every trigger, stop and
+    target was measured from the close and may be void at the open.
+  - A trigger in `passed` has not fired: it needs a daily close beyond it. A stop in `passed` would fill near
+    the open, beyond its level.
+  - `quote_confirms` false: the last trade and the bid and ask disagree; say the price needs checking.
+  - Do not explain the move: `metrics.json` holds no news. When an earnings date falls on `as_of` or the next
+    session, say only that.
+  - Without an alert, one line. During a session the check does not apply (`reason`): say nothing.
 - **Trading days** (to earnings, the ex-dividend date and macro events; the stale check) count NYSE
   sessions, exchange holidays excluded.
 - End every report and summary with `meta.disclaimer`.
@@ -212,8 +226,8 @@ Tools that build on this skill (a decision engine, a screener) read the **ta-3.5
   runs of the same ticker and day. Give each run its own `--out`: by default both horizons write to the same
   folder.
 - `contracts/ta-3.5.schema.json` describes every field. Horizon-independent blocks (data quality, market,
-  earnings, dividend, macro, volatility, extension, trend, regime, RS, flow, weekly, price-action context)
-  sit at the top; the conflicts, zones (`low` / `high`), `price_location`, scenarios, reference stops,
+  earnings, dividend, macro, extended hours, volatility, extension, trend, regime, RS, flow, weekly,
+  price-action context) sit at the top; the conflicts, zones (`low` / `high`), `price_location`, scenarios, reference stops,
   earnings, the ex-dividend date and macro events inside the horizon, Fibonacci, and signal and pattern
   statistics (with `confirmed`, the same-regime edge test) sit under `horizons.swing` and
   `horizons.position`.
@@ -286,13 +300,18 @@ Tools that build on this skill (a decision engine, a screener) read the **ta-3.5
   row that read differently (or a breakout with follow-through), so it can trail a sharp turn by up to
   three bars; `pa_state_pending` shows the change coming. Wedges are now found on the 1.5 ATR ZigZag swings,
   so `pa_wedge_*` fires on different bars than before.
-- 3.5 only adds fields; no existing field changes its meaning or value. Per horizon:
-  - `fibonacci`: the main leg of that horizon's levels window (start, end, `end_provisional`), the share given back
-    (`retraced`, `max_retraced`), and its `retracements` and `extensions`, each with the key `zone` it falls in.
-    null when the window has no leg of 3 ATR;
-  - `chart_patterns`: `forming` (head and shoulders, triangles and flags waiting for their break, with the `trigger`,
-    `target` and `invalidation` of each side), `recent` (the breaks of the last 60 bars and their `status`) and
-    `active` (the statistics of the fresh ones). They are not in `patterns` or `signals`.
+- 3.5 only adds fields; no existing field changes its meaning or value:
+  - `extended_hours`: the last after-hours or pre-market price (`price`, `time_ny`, `session`) against `last_close`
+    (`change_pct`, `change_atr`). `alert` is true more than 1 ATR away, and the same warning is then in `warnings`.
+    During a session `available` is false with the `reason`;
+  - per horizon, `extended_hours_passed`: that horizon's triggers, stops and targets (`id`, `level`) between the
+    close and that price;
+  - per horizon, `fibonacci`: the main leg of that horizon's levels window (start, end, `end_provisional`), the
+    share given back (`retraced`, `max_retraced`), and its `retracements` and `extensions`, each with the key
+    `zone` it falls in. null when the window has no leg of 3 ATR;
+  - per horizon, `chart_patterns`: `forming` (head and shoulders, triangles and flags waiting for their break,
+    with the `trigger`, `target` and `invalidation` of each side), `recent` (the breaks of the last 60 bars and
+    their `status`) and `active` (the statistics of the fresh ones). They are not in `patterns` or `signals`.
 - It selects facts and judges nothing; position sizing is left to the caller. Fields are only ever added
   within a major version; renaming or removing one means a new major version, and `tests/test_contract.py` checks the
   output against the schema.
@@ -315,8 +334,9 @@ Tools that build on this skill (a decision engine, a screener) read the **ta-3.5
 - **Plan restrictions:** without the dividend-adjusted endpoint, returns are price-only
   (`data_quality.adj_coverage` is below 1). Without earnings, event risk is skipped. Without dividends or
   the economic calendar, `dividends` or `macro_events` is unavailable with its `reason` (without
-  dividends, gaps down on ex-dividend bars are not adjusted; `levels.notes` says so). All are listed in
-  `meta.restricted`.
+  dividends, gaps down on ex-dividend bars are not adjusted; `levels.notes` says so). Without both
+  extended-hours endpoints, `extended_hours` is unavailable: say that the run cannot tell whether the price
+  has moved since the close. All are listed in `meta.restricted`.
 - **Calendar fallback:** if FMP's holiday list cannot be loaded, the built-in NYSE rules give the trading
   days (`data_quality.calendar.source` is "rules", `.problem` says why). They match FMP's closed days for
   1991-2028; only a closure announced at short notice (a national day of mourning) can be missing.
@@ -341,7 +361,8 @@ Tools that build on this skill (a decision engine, a screener) read the **ta-3.5
 
 - `python scripts/fmp_client.py check [SYMBOL]` shows the connection route, the auth style and
   which endpoints work on this plan, including the NYSE holiday list (`holidays-by-exchange`),
-  `dividends` and the `economic-calendar` (next 30 days). Run it first for any FMP error.
+  `dividends`, the `economic-calendar` (next 30 days) and the extended-hours price (`aftermarket-trade`,
+  `aftermarket-quote`). Run it first for any FMP error.
 - Exit code 2 or HTTP 401 means the key is wrong or missing. After `setx`, open a new terminal.
 - "certificate verify failed" on the official API: something on the network (a corporate proxy or
   antivirus HTTPS scanning) is intercepting the connection. Do not turn verification off; the client

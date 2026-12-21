@@ -346,6 +346,69 @@ def test_fibonacci_and_classic_patterns_reach_the_chart():
     assert block["patterns"] and all(x in dates for q in block["patterns"] for x, _ in q["outline"])
 
 
+def _macro_event(gid, tier, days):
+    return {"id": gid, "label": gid.upper(), "tier": tier, "date": "2022-05-04", "time_ny": "14:00", "timing": "intraday",
+            "session": "2022-05-04", "trading_days_to": days}
+
+
+def test_dividends_and_macro_events_reach_the_chart():
+    _, plain = _data()                                                      # modules without them: the chart still builds
+    assert plain["events"] == {"horizon_days": 10, "ex_dividends": [], "macro_tier": 2, "macro": [], "macro_listed_through": None}
+
+    ctx = _ctx()
+    dates, first = ctx["bars"].index, len(ctx["bars"]) - ctx["hz"]["chart_bars"]
+    due = str((dates[-1] + pd.offsets.BDay(4)).date())
+    days = [str(dates[i].date()) for i in (first - 1, first, -30)] + [due]  # the first one is left of the chart
+    ctx["dividends"] = [{"ex_date": d, "amount": 0.2 + i / 10} for i, d in enumerate(days)]
+    macro = [_macro_event("fomc", 1, 3), _macro_event("jolts", 2, 5), _macro_event("other", 3, 6)]
+    m = {**_modules(ctx),
+         "dividends": {"available": True, "next_ex_dividend": {"date": due, "amount": 0.5, "calendar_days": 6, "trading_days_to": 4}},
+         "macro_events": {"available": True, "within_horizon": macro, "coverage": {"complete": False, "listed_through": "2022-05-20"}}}
+    ev = chart.build_chart_data(ctx, m)["events"]
+    assert ev["ex_dividends"] == [
+        {"date": days[1], "kind": "past", "bar_date": days[1], "amount": pytest.approx(0.3)},
+        {"date": days[2], "kind": "past", "bar_date": days[2], "amount": pytest.approx(0.4)},
+        {"kind": "next", "date": due, "amount": 0.5, "calendar_days": 6, "trading_days_to": 4}]
+    assert [e["id"] for e in ev["macro"]] == ["fomc", "jolts"] and ev["macro_listed_through"] == "2022-05-20"
+    assert ev["macro"][0] == {"id": "fomc", "label": "FOMC", "tier": 1, "date": "2022-05-04", "time_ny": "14:00",
+                              "trading_days_to": 3}
+    # 60 sessions hold too many tier-2 releases to label: the position chart keeps the top tier
+    pos = _ctx(horizon="position")
+    m["macro_events"]["coverage"]["complete"] = True
+    ev = chart.build_chart_data(pos, m)["events"]
+    assert (ev["horizon_days"], ev["macro_tier"], [e["id"] for e in ev["macro"]]) == (60, 1, ["fomc"])
+    assert ev["macro_listed_through"] is None                               # nothing is missing: nothing to say
+
+
+def test_the_extended_hours_price_reaches_the_chart():
+    ctx, plain = _data()
+    assert plain["extended_hours"] == {"available": False, "reason": "extended_hours module unavailable"}
+    eh = {"available": True, "session": "post_market", "price": 120.0, "basis": "last_trade", "time_ny": "2022-04-20 17:42",
+          "reference_close": 110.0, "dividend": 0.0, "change_pct": 0.0909, "change_atr": 2.5, "alert": True, "alert_atr": 1.0,
+          "quote_confirms": True, "next_open": "2022-04-21 09:30", "warning": "text", "notes": [],
+          "passed": [{"id": "bull_trigger", "label": "bull trigger", "level": 115.0}]}
+    out = chart.build_chart_data(ctx, {**_modules(ctx), "extended_hours": eh})["extended_hours"]
+    assert out == {"available": True, **{k: eh[k] for k in chart.EXTENDED_KEYS}, "passed": [{"id": "bull_trigger", "level": 115.0}]}
+    why = {"available": False, "reason": "the regular session has opened"}
+    d = chart.build_chart_data(ctx, {**_modules(ctx), "extended_hours": why})
+    assert d["extended_hours"] == why and {"module": "extended_hours", "reason": why["reason"]} in d["data_notes"]["skipped"]
+
+
+def test_ui_names_every_event_and_every_price_the_warning_can_list():
+    import extended_hours as EH
+    js, i18n = (UI / "chart.js").read_text(encoding="utf-8"), (UI / "i18n.js").read_text(encoding="utf-8")
+    names = [f"{p}_{gid}" for gid, _, tier, _ in C.MACRO_GROUPS for p in ("mc", "mcl") if tier <= max(C.CHART_MACRO_TIER.values())]
+    zone = {"targets": [{"price": 1.0}]}
+    ids = {i.removesuffix("_1") for i, *_ in EH._own_levels({"bull": zone, "bear": zone}, None)}
+    names += [f"eh_{i}" for i in ids] + [f"{p}_{s}" for s in EH.SESSIONS for p in ("k", "tag")]
+    assert {"eh_bull_trigger", "eh_bear_zone", "eh_long_stop_vol", "eh_short_level_target", "mc_cpi", "tag_pre_market"} <= set(names)
+    assert {k for k in names if len(re.findall(rf"\b{k}:", i18n)) != 2} == set()             # zh and en
+    # every layer has its own switch
+    assert all(f'key: "{k}"' in js for k in ("exdiv", "macro", "extended"))
+    css = (UI / "chart.css").read_text(encoding="utf-8")
+    assert css.count("--eh:") == 3                                          # light, dark by system, dark by choice
+
+
 def test_every_text_the_page_asks_for_exists_in_both_languages():
     js, i18n = (UI / "chart.js").read_text(encoding="utf-8"), (UI / "i18n.js").read_text(encoding="utf-8")
     asked = set(re.findall(r'(?<![A-Za-z_.])t\("([a-z0-9_]*[a-z0-9])"', js))

@@ -5,6 +5,7 @@ lives here so the tests need nothing beyond pandas, numpy and pytest.
 """
 import copy
 import json
+import re
 from pathlib import Path
 
 import pandas as pd
@@ -13,6 +14,7 @@ import pytest
 import analyze
 import config as C
 import contract
+import extended_hours as EH
 import fetch
 import scenarios as SC
 from fakes import (DIVIDENDS, ECON, HOLIDAYS, MACRO_EVENTS, NEXT_EX_DATE, NOW, SPY_NEXT_EX_DATE, earnings_history,
@@ -44,6 +46,8 @@ def validate(inst, schema, root=SCHEMA, path="$"):
         types = schema["type"] if isinstance(schema["type"], list) else [schema["type"]]
         if not any(TYPES[t](inst) for t in types):
             return errs + [f"{path}: {type(inst).__name__} is not {types}"]
+    if isinstance(inst, str) and not re.search(schema.get("pattern", ""), inst):
+        errs.append(f"{path}: {inst!r} does not match {schema['pattern']}")
     if isinstance(inst, dict):
         props = schema.get("properties", {})
         errs += [f"{path}: missing {k}" for k in schema.get("required", []) if k not in inst]
@@ -580,11 +584,72 @@ def test_a_symbol_without_dividends_has_none_inside_any_horizon():
 
 def test_an_older_metrics_file_without_the_new_modules_still_builds(stock):
     swing, position, _ = stock
-    old = [{k: v for k, v in m.items() if k not in ("dividends", "macro_events")} for m in (swing, position)]
+    old = [{k: v for k, v in m.items() if k not in ("dividends", "macro_events", "extended_hours")} for m in (swing, position)]
     c = contract.build(*old)
     assert validate(c, SCHEMA) == []
     assert c["dividend"]["available"] is False and c["macro"]["available"] is False
     assert c["dividend"]["reason"] and c["horizons"]["swing"]["macro_within_horizon"] is None
+    assert c["extended_hours"]["available"] is False and "before this module" in c["extended_hours"]["reason"]
+    assert c["horizons"]["swing"]["extended_hours_passed"] is None
+
+
+# ---------------------------------------------------------------------------- extended hours
+def _moved(m, factor, at, warning="warned"):
+    """The run's extended-hours block after a move to `factor` times the close, seen at `at`."""
+    eh = m["extended_hours"]
+    price = round(eh["reference_close"] * factor, 2)
+    trigger = m["scenarios"]["bull"]["trigger"]["level"]
+    return {**m, "meta": {**m["meta"], "fetched_at": f"2026-10-16T{at}:00-04:00"},
+            "extended_hours": {**eh, "price": price, "time_ny": f"2026-10-16 {at}", "alert": warning is not None, "warning": warning,
+                               "passed": [{"id": "bull_trigger", "label": "bull trigger", "level": trigger}]}}
+
+
+def test_extended_hours_is_the_metrics_price(stock):
+    swing, position, c = stock
+    eh = swing["extended_hours"]
+    assert c["extended_hours"] == {"available": True, "reason": None,
+                                   **{k: eh[k] for k in c["extended_hours"] if k not in ("available", "reason")}}
+    assert (c["extended_hours"]["session"], c["extended_hours"]["alert"]) == ("post_market", False)
+    assert c["warnings"] == [] and [h["extended_hours_passed"] for h in c["horizons"].values()] == [[], []]
+
+    runs = _moved(swing, 1.1, "17:42"), _moved(position, 1.1, "17:42")
+    c = contract.build(*runs)
+    assert validate(c, SCHEMA) == []
+    assert c["extended_hours"]["alert"] is True and c["warnings"] == ["warned"]
+    for name, m in zip(("swing", "position"), runs):
+        assert c["horizons"][name]["extended_hours_passed"] == [
+            {"id": "bull_trigger", "level": m["scenarios"]["bull"]["trigger"]["level"]}]
+
+
+@pytest.mark.parametrize("late", ["swing", "position"])
+def test_the_later_of_two_saved_runs_gives_the_extended_hours_price(stock, late):
+    """One run at 16:20, the other at 19:30, after the earnings release moved the stock."""
+    runs = {"swing": stock[0], "position": stock[1]}
+    early = "position" if late == "swing" else "swing"
+    runs = {late: _moved(runs[late], 1.1, "19:30"), early: _moved(runs[early], 1.001, "16:20", None)}
+    c = contract.build(runs["swing"], runs["position"])
+    assert validate(c, SCHEMA) == []
+    assert c["extended_hours"]["price"] == runs[late]["extended_hours"]["price"] and c["extended_hours"]["alert"] is True
+    assert [w.split(";")[0] for w in c["warnings"]] == [
+        "the swing and position runs saw different extended-hours prices", "warned"]
+    assert c["horizons"][late]["extended_hours_passed"] and c["horizons"][early]["extended_hours_passed"] is None
+
+
+def test_contract_without_an_extended_hours_price():
+    c = contract.build(*both(market(earnings=earnings_history("ACME"), blocked={EH.TRADE, EH.QUOTE})))
+    assert validate(c, SCHEMA) == []
+    eh = c["extended_hours"]
+    assert eh["available"] is False and "restricted:" in eh["reason"] and eh["price"] is None and eh["alert"] is None
+    assert [h["extended_hours_passed"] for h in c["horizons"].values()] == [None, None] and c["warnings"] == []
+    assert "extended_hours" in c["skipped"] and "extended_hours" in c["modules_unavailable"]
+
+
+def test_the_schema_knows_every_price_the_extended_hours_can_pass():
+    zones = {"targets": [{"price": 1.0}, {"price": 2.0}]}
+    pattern = SCHEMA["$defs"]["horizon"]["properties"]["extended_hours_passed"]["items"]["properties"]["id"]["pattern"]
+    ids = [i for i, *_ in EH._own_levels({"bull": zones, "bear": zones}, None)]
+    assert len(ids) == len(set(ids)) == 16 and all(re.search(pattern, i) for i in ids)
+    assert not re.search(pattern, "bull_stop_vol")
 
 
 # ---------------------------------------------------------------------------- derived facts
