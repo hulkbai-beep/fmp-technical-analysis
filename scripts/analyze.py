@@ -9,12 +9,13 @@ metrics.json (every computed number) and a self-contained chart.html.
               position (weekly emphasis, 20/60-day stats, ~2-year levels)
   --out       output folder (default ./ta-output/<TICKER>_<as_of>/)
   --refresh   ignore the local cache and fetch everything again
-  --contract  also write the ta-3.4 contract (both horizons; the other one runs from the cache;
+  --contract  also write the ta-3.5 contract (both horizons; the other one runs from the cache;
               see contract.py)
 
 The NYSE calendar from fetch.py runs through every module that counts trading days. The
 dividends and macro_events modules (ex-dividend dates, scheduled US macro releases) are context
-like event_risk. The output carries no scores, ratings or bias.
+like event_risk. extended_hours compares the last after-hours or pre-market price with the close every
+other module uses, and warns when they are far apart. The output carries no scores, ratings or bias.
 
 Exit codes: 0 done; 1 the analysis could not run (unknown ticker, no data, FMP or network
 error); 2 configuration or usage problem (missing or rejected API key, bad arguments).
@@ -39,9 +40,11 @@ import numpy as np
 import pandas as pd
 
 import chart
+import chart_patterns as CP
 import config as C
 import contract
 import dividends as D
+import extended_hours as EH
 import fetch
 import candlesticks as CS
 import fmp_client
@@ -55,7 +58,7 @@ import scenarios as SC
 import signal_stats as SS
 from symbols import normalize_symbol
 
-# Module builders that take ctx only, in metrics.json order (conflicts, scenarios, risk follow).
+# Module builders that take ctx only, in metrics.json order (conflicts, scenarios, risk, extended_hours follow).
 BUILDERS = (
     ("market_context", R.build_market_context),
     ("regime", R.build_regime),
@@ -72,8 +75,9 @@ BUILDERS = (
     ("signals", SS.build_signal_stats),
     ("price_action", PA.build_price_action),
     ("candlesticks", CS.build_candlesticks),
+    ("chart_patterns", CP.build_chart_patterns),
 )
-MODULE_KEYS = tuple(name for name, _ in BUILDERS) + ("conflicts", "scenarios", "risk")
+MODULE_KEYS = tuple(name for name, _ in BUILDERS) + ("conflicts", "scenarios", "risk", "extended_hours")
 TOP_KEYS = ("ticker", "as_of", "data_source", "horizon", "snapshot", "data_quality",
             *MODULE_KEYS, "meta")
 SCRIPTS_DIR = Path(__file__).resolve().parent
@@ -170,6 +174,7 @@ def config_snapshot(horizon: str) -> dict:
                   "groups": {gid: {"label": label, "tier": tier, "patterns": list(patterns)}
                              for gid, label, tier, patterns in C.MACRO_GROUPS},
                   "exclude": list(C.MACRO_EXCLUDE), "far_ahead_groups": list(C.MACRO_FAR_AHEAD_GROUPS)},
+        "extended_hours": {"alert_atr": C.EH_ALERT_ATR, "quote_atr": C.EH_QUOTE_ATR, "big_move": C.EH_BIG_MOVE},
         "indicators": {"sma": list(C.SMA_PERIODS), "sma_context": list(C.SMA_CONTEXT_PERIODS),
                        "slope_bars": C.SLOPE_BARS, "rsi": [C.RSI_PERIOD, C.RSI_SHORT_PERIOD],
                        "atr": C.ATR_PERIOD, "adx": C.ADX_PERIOD, "macd": [C.MACD_FAST, C.MACD_SLOW, C.MACD_SIGNAL],
@@ -187,6 +192,8 @@ def config_snapshot(horizon: str) -> dict:
                    "round_steps": [list(x) for x in C.ROUND_STEPS] + [[None, C.ROUND_STEP_TOP]],
                    "round_min_step_atr": C.ROUND_MIN_STEP_ATR, "trendline_tol_atr": C.TRENDLINE_TOL_ATR,
                    "trendline_min_bars": C.TRENDLINE_MIN_BARS, "trendline_min_slope_atr": C.TRENDLINE_MIN_SLOPE_ATR},
+        "fibonacci": {"retracements": list(C.FIB_RETRACEMENTS), "extensions": list(C.FIB_EXTENSIONS),
+                      "min_leg_atr": C.FIB_MIN_LEG_ATR},
         "structure": {"lookback": C.STRUCTURE_LOOKBACK, "equal_atr": C.STRUCTURE_EQUAL_ATR,
                       "swings_listed": C.STRUCTURE_SWINGS},
         "signals": {"active_bars": C.SIGNAL_ACTIVE_BARS, "params": dict(C.SIGNAL_PARAMS),
@@ -194,6 +201,7 @@ def config_snapshot(horizon: str) -> dict:
                     "edge_min": C.SIGNAL_EDGE_MIN, "hit_edge_min": C.SIGNAL_HIT_EDGE_MIN},
         "price_action": {k[3:].lower(): getattr(C, k) for k in dir(C) if k.startswith("PA_")},
         "candlesticks": {k[3:].lower(): getattr(C, k) for k in dir(C) if k.startswith("CS_")},
+        "chart_patterns": {k[3:].lower(): getattr(C, k) for k in dir(C) if k.startswith("CP_")},
         "risk": {"trigger_rvol": C.TRIGGER_RVOL, "stop_atr_mult": C.STOP_ATR_MULT,
                  "structure_stop_buffer_atr": C.STRUCTURE_STOP_BUFFER_ATR, "account_size": C.ACCOUNT_SIZE,
                  "risk_per_trade": C.RISK_PER_TRADE, "vol_band_k95": C.VOL_BAND_K95, "vol_stop_k": C.VOL_STOP_K,
@@ -263,7 +271,7 @@ def run_analysis(ticker: str, horizon: str = C.DEFAULT_HORIZON, client=None, now
         "ticker": symbol, "as_of": as_of, "horizon": horizon, "hz": C.HORIZONS[horizon],
         "bars": bars, "ind": I.compute_all(bars),
         **{k: data[k] for k in ("spy", "sector", "sector_etf", "vix", "profile", "quote", "earnings", "is_etf",
-                                "calendar", "dividends", "macro_rows", "macro_window",
+                                "calendar", "dividends", "macro_rows", "macro_window", "extended",
                                 "data_quality", "notes", "skipped", "connection")},
         "data_source": source,
     }
@@ -283,6 +291,8 @@ def run_analysis(ticker: str, horizon: str = C.DEFAULT_HORIZON, client=None, now
     mods["conflicts"] = _safe("conflicts", SC.build_conflicts, errors, ctx, mods)
     mods["scenarios"] = _safe("scenarios", SC.build_scenarios, errors, ctx, mods)
     mods["risk"] = _safe("risk", SC.build_risk, errors, ctx, mods, mods["scenarios"])
+    # reads the scenarios and risk prices, so it comes last; no other module reads it
+    mods["extended_hours"] = _safe("extended_hours", EH.build_extended_hours, errors, ctx, mods)
     chart_data = None
     try:
         chart_data = chart.build_chart_data(ctx, mods)
@@ -356,6 +366,21 @@ def _event_lines(m: dict) -> list[str]:
     return lines
 
 
+def _extended_lines(m: dict) -> list[str]:
+    """Summary lines for the extended-hours price: where it is, the run's own levels it has passed, the warning."""
+    eh = m.get("extended_hours") or {}
+    if not eh.get("available"):
+        return []
+    atr = "" if eh["change_atr"] is None else f", {eh['change_atr']:+.1f} ATR"
+    lines = [f"  extended hrs : {eh['price']} {eh['session'].replace('_', '-')} at {eh['time_ny']} New York time "
+             f"({_pct(eh['change_pct'])}{atr} from the close)"]
+    if eh["passed"]:
+        lines.append("  passed       : " + ", ".join(f"{p['label']} {p['level']}" for p in eh["passed"]))
+    if eh["warning"]:
+        lines.append(f"  WARNING      : {eh['warning']}")
+    return lines
+
+
 def summary(metrics: dict, paths: dict) -> str:
     """Short plain-text summary of a run for the terminal."""
     m, meta = metrics, metrics["meta"]
@@ -377,6 +402,7 @@ def summary(metrics: dict, paths: dict) -> str:
               for a in sg.get("active") or []]
     lines.append(f"  signals      : {', '.join(active) if active else 'none active'}")
     lines.extend(_event_lines(m))
+    lines.extend(_extended_lines(m))
     lines.append(f"  API calls    : {meta['network_calls']} network, {meta['cache_hits']} from cache")
     skipped = {**meta["skipped"], **{k: v for k, v in meta["modules_unavailable"].items() if "." not in k}}
     if skipped:

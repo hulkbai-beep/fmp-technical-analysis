@@ -1,13 +1,13 @@
 """
 Swings: ATR ZigZag swing pivots on daily and weekly bars, and what classic chart reading takes from
 them: the Dow-theory structure of the last swings (higher highs and higher lows, the price that ends
-the sequence) and trendlines along the swing lows / highs.
+the sequence), trendlines along the swing lows / highs, and Fibonacci retracements of the main leg.
 
 Everything is measured as of the last bar given. A swing high (low) is a pivot once price has reversed
 C.SWING_ATR ATRs from it, so the swing in progress is not one yet: level candidates and trendlines use
 confirmed pivots only, and the structure adds the swing in progress only once a close has passed the
 last swing of its side (marked provisional).
-levels.py (candidates, trendlines), modules.py (trend_momentum.structure) and regime.py (the weekly
+levels.py (candidates, trendlines, Fibonacci), modules.py (trend_momentum.structure) and regime.py (the weekly
 structure) share these functions, so "a swing" means the same thing in every module. Definitions are
 documented in references/methodology.md.
 """
@@ -37,6 +37,14 @@ CHANNEL_RULE = ("the channel line runs parallel to a trendline through the swing
                 "from it between the trendline's two points (Murphy: from the first prominent peak between the two "
                 "lows of an up trendline). A bar after the trendline's second point whose high (low for a down "
                 "channel) went more than {t:g} ATR beyond the channel line overshot it")
+
+FIB_RULE = ("the leg runs between the window's highest high and lowest low in the order they came: up into the high "
+            "from the lowest confirmed swing low before it, or down into the low from the highest confirmed swing high "
+            "before it. Once price has moved back more than {u:.1%} of the leg, that move back becomes the leg (if it "
+            "spans {m:g} ATR). A retracement is the leg's end less its share of the leg, reached once price traded there "
+            "after the end (on a later bar, or at the close of the end's own bar); an extension is the leg's start plus "
+            "its multiple of the leg. zone names the key zone a price falls in (within {t:g} ATR). While the end is "
+            "provisional (not yet a confirmed swing) the prices move with every new extreme")
 
 
 def _num(x) -> float | None:
@@ -337,4 +345,85 @@ def channel_line(df: pd.DataFrame, atr: pd.Series, line: dict | None, opposite: 
         "last_overshoot": _iso(df.index[hits[-1]]) if hits.size else None,
         "overshoot_bars_ago": int(n - 1 - hits[-1]) if hits.size else None,
         "close_side": "beyond" if sign * (close - now) > 0 else "inside",
+    }
+
+
+# ---------------------------------------------------------------------------- Fibonacci
+def _main_leg(df: pd.DataFrame, pivots: dict, atr: float) -> tuple | None:
+    """(up, start bar, start price, end bar, end price) of the leg FIB_RULE measures in df, or None."""
+    high = df["high"].to_numpy(dtype=float, na_value=np.nan)
+    low = df["low"].to_numpy(dtype=float, na_value=np.nan)
+    n, pos = len(df), {_iso(d): i for i, d in enumerate(df.index)}
+    top, bottom = n - 1 - int(np.nanargmax(high[::-1])), n - 1 - int(np.nanargmin(low[::-1]))   # the latest on a tie
+    leg = None
+    for up in ((True, False) if top > bottom else (False, True)):
+        end, sign = (top, 1.0) if up else (bottom, -1.0)
+        starts = [(sign * float(p["price"]), -pos[p["date"]]) for p in pivots.get("lows" if up else "highs") or []
+                  if pos.get(p["date"], n) < end]
+        if not starts:
+            continue
+        price, i = min(starts)
+        end_price = float(high[end] if up else low[end])
+        if abs(end_price - sign * price) >= C.FIB_MIN_LEG_ATR * atr:
+            leg = (up, -i, sign * price, end, end_price)
+            break
+    while leg is not None and leg[3] < n - 1:           # a leg that was undone: the move back is the leg
+        up, _, start_price, end, end_price = leg
+        after = low[end + 1:] if up else high[end + 1:]
+        if np.isnan(after).all():
+            break
+        back = end + 1 + int(np.nanargmin(after) if up else np.nanargmax(after))
+        back_price = float(low[back] if up else high[back])
+        size = abs(back_price - end_price)
+        if size <= C.FIB_RETRACEMENTS[-1] * abs(end_price - start_price) or size < C.FIB_MIN_LEG_ATR * atr:
+            break
+        leg = (not up, end, end_price, back, back_price)
+    return leg
+
+
+def fibonacci(df: pd.DataFrame, atr: float, pivots: dict, zones: list[tuple[str, dict]] | None = None) -> dict:
+    """levels.fibonacci: retracements and extensions of the main leg of df (the levels window). See FIB_RULE.
+
+    retraced: the share of the leg given back at the last close (negative beyond the leg's end);
+    max_retraced: the most given back since the leg's end. zones: [(label, zone)] of the horizon's key
+    levels (S1.., R1.., Z), named where a price falls in one. A reading only: these prices are not level
+    candidates and change no zone, trigger, stop or target."""
+    base = {"rule": FIB_RULE.format(u=C.FIB_RETRACEMENTS[-1], m=C.FIB_MIN_LEG_ATR, t=C.TEST_TOL_ATR),
+            "min_leg_atr": C.FIB_MIN_LEG_ATR}
+    close = _num(df["close"].iloc[-1]) if len(df) else None
+    if close is None or atr is None or atr <= 0:
+        return {"available": False, "reason": "close or ATR unavailable", **base}
+    leg = _main_leg(df, pivots, atr)
+    if leg is None:
+        return {"available": False,
+                "reason": f"no leg of {C.FIB_MIN_LEG_ATR:g} ATR out of a confirmed swing in the window", **base}
+    up, i, start, j, end = leg
+    size = end - start                                   # signed: negative for a down leg
+    # the furthest price has moved back: the bars after the end and the close of the end's own bar
+    back = np.append(df["low" if up else "high"].to_numpy(dtype=float)[j + 1:], df["close"].iloc[j])
+    worst = float(np.nanmin(back) if up else np.nanmax(back))
+    confirmed = {p["date"] for p in pivots.get("highs" if up else "lows") or []}
+
+    def level(ratio: float, price: float) -> dict:
+        tol = C.TEST_TOL_ATR * atr
+        inside = [(abs(price - z["price"]), label) for label, z in zones or []
+                  if z["zone_low"] - tol <= price <= z["zone_high"] + tol]
+        return {"ratio": ratio, "price": price, "distance_pct": price / close - 1.0,
+                "distance_atr": (price - close) / atr, "zone": min(inside)[1] if inside else None}
+
+    retracements = [level(r, end - r * size) for r in C.FIB_RETRACEMENTS]
+    for lv in retracements:
+        lv["reached"] = worst <= lv["price"] if up else worst >= lv["price"]
+    return {
+        "available": True,
+        "direction": "up" if up else "down",
+        "start": {"date": _iso(df.index[i]), "price": start},
+        "end": {"date": _iso(df.index[j]), "price": end, "provisional": _iso(df.index[j]) not in confirmed},
+        "size_pct": end / start - 1.0, "size_atr": abs(size) / atr,
+        "bars": int(j - i), "bars_since_end": int(len(df) - 1 - j),
+        "retraced": (end - close) / size,
+        "max_retraced": max(0.0, (end - worst) / size),
+        "retracements": retracements,
+        "extensions": [lv for lv in (level(r, start + r * size) for r in C.FIB_EXTENSIONS) if lv["price"] > 0],
+        **base,
     }

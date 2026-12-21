@@ -10,6 +10,7 @@ import pytest
 
 import config as C
 import dividends as D
+import extended_hours as EH
 import fetch
 import fmp_client
 import market_calendar as MC
@@ -33,13 +34,13 @@ def test_thirty_years_take_two_full_calls_and_merge_cleanly():
     assert out["data_quality"]["duplicates_dropped"] == 0
 
 
-def test_normal_stock_uses_thirteen_calls():
+def test_normal_stock_uses_thirteen_calls_and_two_after_the_close():
     fake = market()
     out = fetch.load_all(fake, "ACME", now=NOW)
-    assert out["calls"] == 13 == fake.stats["network_calls"]
+    assert out["calls"] == 15 == fake.stats["network_calls"]
     # the calendar comes before the quote and every other request cached by the session rule: it sets the cutoff
     assert [e for e, _ in fake.requests] == ["profile", HOLIDAYS, "quote", "earnings", FULL, FULL, ADJ, ADJ,
-                                             DIVIDENDS, ADJ, ADJ, FULL, ECON]
+                                             DIVIDENDS, ADJ, ADJ, FULL, ECON, EH.TRADE, EH.QUOTE]
     assert out["sector_etf"] == "XLK" and out["sector"] is not None and out["spy"] is not None
     assert out["skipped"] == {}
     assert out["connection"] == fake.describe() and out["connection"]["route"] == "official FMP API"
@@ -143,8 +144,8 @@ def test_etf_skips_earnings_and_sector():
     assert out["earnings"] is None and out["sector"] is None and out["sector_etf"] is None
     assert set(out["skipped"]) == {"earnings", "sector"}
     assert out["spy"] is not None
-    # profile, quote, holidays, QQQ's history, its dividends, SPY, ^VIX, the economic calendar
-    assert out["calls"] == 3 + len(fake.calls_to(FULL, "QQQ")) + len(fake.calls_to(ADJ, "QQQ")) + 4 == 11
+    # profile, quote, holidays, QQQ's history, its dividends, SPY, ^VIX, the economic calendar, 2 x extended hours
+    assert out["calls"] == 3 + len(fake.calls_to(FULL, "QQQ")) + len(fake.calls_to(ADJ, "QQQ")) + 4 + 2 == 13
     assert fake.calls_to(DIVIDENDS, "QQQ") and not fake.calls_to(DIVIDENDS, "SPY")     # ETFs pay dividends too
 
 
@@ -154,7 +155,8 @@ def test_spy_as_ticker_reuses_its_own_bars_as_benchmark():
     out = fetch.load_all(fake, "SPY", now=NOW)
     bench_from = day(NOW.tz_localize(None).normalize() - pd.DateOffset(years=C.BENCHMARK_YEARS))
     assert not [p for p in fake.calls_to(ADJ, "SPY") if p["from"] == bench_from]
-    assert out["calls"] == 10     # profile, quote, holidays, 2 x /full, 2 x /dividend-adjusted, dividends, ^VIX, macro
+    assert out["calls"] == 12     # profile, quote, holidays, 2 x /full, 2 x /dividend-adjusted, dividends, ^VIX, macro,
+                                  # 2 x extended hours
     assert len(fake.calls_to(DIVIDENDS, "SPY")) == 1
     # the very bars the regime uses (split-adjusted close; adj_close for returns)
     pd.testing.assert_frame_equal(out["spy"], out["bars"])
@@ -201,8 +203,8 @@ def test_plan_without_dividend_adjusted_keeps_every_benchmark_on_full_prices():
     assert set(out["skipped"]) == set()
     assert out["data_quality"]["benchmark_basis"] == {"SPY": "split-adjusted", "XLK": "split-adjusted"}
     assert not fake.calls_to(ADJ, "SPY") and not fake.calls_to(ADJ, "XLK")   # known restricted: not retried
-    assert out["calls"] == 12        # profile, quote, holidays, earnings, 2 x /full, 1 x /dividend-adjusted,
-                                     # dividends, SPY, XLK, ^VIX, economic calendar
+    assert out["calls"] == 14        # profile, quote, holidays, earnings, 2 x /full, 1 x /dividend-adjusted,
+                                     # dividends, SPY, XLK, ^VIX, economic calendar, 2 x extended hours
     assert not any("overstated" in n for n in out["notes"])                 # stock is price-only too
 
 
@@ -383,7 +385,7 @@ def test_restricted_holiday_list_falls_back_to_the_rules():
     assert cal["source"] == "rules" and cal["exchange"] == "NYSE" and cal["problem"].startswith("restricted:")
     assert cal["closed_days"] > 300 and not out["calendar"].is_session("2026-11-26")
     assert any(n.startswith("exchange calendar: restricted:") and "built-in exchange rules" in n for n in out["notes"])
-    assert HOLIDAYS in fake.restricted and out["skipped"] == {} and out["calls"] == 13
+    assert HOLIDAYS in fake.restricted and out["skipped"] == {} and out["calls"] == 15
     assert out["data_quality"]["stale"]["basis"] == "NYSE sessions"
 
 
@@ -451,7 +453,7 @@ def test_restricted_dividends_leave_zeros_and_a_reason():
     assert not out["bars"]["dividend"].any() and DIVIDENDS in fake.restricted
     assert out["data_quality"]["dividends"]["problem"].startswith("restricted:")
     assert any(n.startswith("dividends: restricted:") for n in out["notes"])
-    assert out["calls"] == 13 and out["macro_rows"] is not None       # the rest of the run goes on
+    assert out["calls"] == 15 and out["macro_rows"] is not None       # the rest of the run goes on
 
     out = fetch.load_all(market(dividends={}), "ACME", now=NOW)        # a symbol that pays none
     assert out["dividends"] == [] and not out["bars"]["dividend"].any() and "dividends" not in out["skipped"]
@@ -669,12 +671,22 @@ def test_cache_and_partial_bar_rule_share_one_cutoff(day_):
         assert fresh is not CAL.after_close(now), now
 
 
+@pytest.mark.parametrize("now, calls", [
+    ("2026-10-16T18:04", 1),                       # the other horizon's run of the same report
+    ("2026-10-16T18:06", 2),                       # more than five minutes later the price may have moved
+])
+def test_extended_hours_prices_are_cached_for_five_minutes(client, now, calls):
+    assert {fmp_client.TTL_BY_ENDPOINT[e] for e in (EH.TRADE, EH.QUOTE)} == {C.EH_TTL_SECONDS} == {300}
+    assert _get_at(client, "2026-10-16T18:00", now, EH.TRADE, symbol="ACME") == calls
+
+
 def test_check_probes_the_new_endpoints():
     probes = fmp_client._probes("ACME", "2026-09-16", "2026-10-16")
     params = {ep: p for ep, p, _ in probes}
     assert params[HOLIDAYS] == {"exchange": "NYSE", "from": "2025-01-01", "to": "2027-12-31"}
     assert params[DIVIDENDS] == {"symbol": "ACME"}
     assert params[ECON] == {"from": "2026-10-16", "to": "2026-11-15"}
+    assert params[EH.TRADE] == params[EH.QUOTE] == {"symbol": "ACME"}
 
 
 def test_key_never_reaches_cache_files_or_names(client, tmp_path):
@@ -724,6 +736,45 @@ def test_earnings_follow_the_session_rule(client):
     assert client.stats["network_calls"] == 2
 
 
+# ---------------------------------------------------------------------------- extended-hours price
+@pytest.mark.parametrize("now, as_of, asked", [
+    ("2026-10-16 11:00", "2026-10-15", False),     # in the session: the feeds still describe last night
+    ("2026-10-16 16:05", "2026-10-15", False),     # closed, but today's bar only counts as complete from 16:15
+    ("2026-10-16 16:15", "2026-10-16", True),
+    ("2026-10-18 12:00", "2026-10-16", True),      # over the weekend
+    ("2026-10-19 09:29", "2026-10-16", True),      # Monday's pre-market
+    ("2026-10-19 09:30", "2026-10-16", False),
+])
+def test_extended_hours_are_requested_only_between_a_close_and_the_next_open(now, as_of, asked):
+    fake = market()
+    out = fetch.load_all(fake, "ACME", now=pd.Timestamp(now, tz=NY))
+    assert day(out["bars"].index[-1]) == as_of
+    assert [e for e, _ in fake.requests if e in (EH.TRADE, EH.QUOTE)] == ([EH.TRADE, EH.QUOTE] if asked else [])
+    assert out["calls"] == 13 + 2 * asked
+    if asked:
+        assert set(out["extended"]) == {"trade", "quote"} and "extended_hours" not in out["skipped"]
+        assert out["extended"]["trade"]["price"] == pytest.approx(out["bars"]["close"].iloc[-1] * 1.001, abs=0.01)
+    else:
+        assert out["extended"] is None and "regular session has opened since" in out["skipped"]["extended_hours"]
+        assert not any("extended_hours" in n for n in out["notes"])            # nothing is missing: no data note
+
+
+def test_one_extended_hours_endpoint_is_enough_and_two_failures_are_recorded():
+    fake = market(blocked={EH.TRADE})
+    out = fetch.load_all(fake, "ACME", now=NOW)
+    assert out["extended"]["trade"] is None and out["extended"]["quote"]["bidPrice"] > 0
+    assert "extended_hours" not in out["skipped"] and fake.restricted == [EH.TRADE]
+
+    fake = _failing(market(blocked={EH.TRADE}), EH.QUOTE)
+    out = fetch.load_all(fake, "ACME", now=NOW)
+    why = out["skipped"]["extended_hours"]
+    assert out["extended"] is None and f"{EH.TRADE}: restricted:" in why and f"{EH.QUOTE}: error:" in why
+    assert f"extended_hours: {why}" in out["notes"] and out["bars"] is not None and out["macro_rows"] is not None
+
+    out = fetch.load_all(market(extended={"ACME": (None, None)}), "ACME", now=NOW)          # both answers are empty
+    assert out["skipped"]["extended_hours"] == f"{EH.TRADE}: no data returned; {EH.QUOTE}: no data returned"
+
+
 # ---------------------------------------------------------------------------- real client, cache across runs
 def _load_at(client, fake, when, ticker="ACME"):
     """fetch.load_all with the real client (disk cache, freshness rules) served by `fake` over HTTP, run at New
@@ -766,7 +817,8 @@ def test_an_early_close_rerun_refetches_the_copy_cached_at_noon(client):
     # SPY's cache key is the same for every symbol that day: its noon copy is refetched too
     assert out["spy"]["close"].iloc[-1] == pytest.approx(final["SPY"]["adj_close"].iloc[-1])
     assert out["vix"]["close"].iloc[-1] == pytest.approx(final[C.VIX]["close"].iloc[-1])
-    assert calls == 11                                            # all but the profile and the holiday list
+    # all but the profile and the holiday list, and the extended-hours trade and quote, which noon did not ask for
+    assert calls == 11 + 2
 
 
 def _split(df, ratio):

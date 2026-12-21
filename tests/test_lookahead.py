@@ -1,5 +1,5 @@
 """Look-ahead test: changing or removing the data after day t must not change any indicator value,
-any signal, price-action reading or setup, or candlestick pattern at dates <= t. No network."""
+any signal, price-action reading or setup, candlestick pattern or chart pattern at dates <= t. No network."""
 import numpy as np
 import pandas as pd
 import pytest
@@ -8,6 +8,7 @@ from conftest import synthetic_bars
 
 I = pytest.importorskip("indicators", reason="indicators.py is not importable yet; the integrator runs this test")
 import candlesticks as CS  # noqa: E402
+import chart_patterns as CP  # noqa: E402
 import price_action as PA  # noqa: E402
 import signal_stats as S  # noqa: E402
 
@@ -122,6 +123,30 @@ def test_patterns_have_no_lookahead(full, full_patterns, t):
         later = lambda bs, key: [(b["bar"], b[key]) for b in bs if b[key] is not None and b[key] <= t]  # noqa: E731
         for key in ("follow", "back"):
             assert later(fr["breakouts"], key) == later(fr_full["breakouts"], key), key
+
+
+def test_chart_patterns_have_no_lookahead():
+    """The breaks up to bar t, and the patterns known by then with what had come of them, need no later bar."""
+    bars = eventful_bars(seed=12)                           # each of the six patterns breaks at least once
+    ind_full = I.compute_all(bars)
+    ev_full, found = CP.events(bars, ind_full), CP.find(bars, ind_full)
+    assert ev_full.to_numpy().any(axis=0).all(), ev_full.sum().to_dict()
+
+    def known(qs, t):
+        """Patterns known by bar t; a break, a void or the end of a flag that came later is not known yet."""
+        out = []
+        for q in qs:
+            if q["known"] <= t and ("flag" not in q or (q["break_i"] or t + 1) <= t):
+                gone = lambda k: q[k] is not None and q[k] <= t  # noqa: E731
+                out.append((q["kind"], q["variant"], q["points"], q["height"], q["break_i"] if gone("break_i") else None,
+                            q["void_i"] if gone("void_i") else None))
+        return out
+
+    for t in (*CUTS, *range(260, N - 1, 37)):
+        for variant in (bars.iloc[:t + 1], scramble_after(bars, t, seed=t)):
+            ind = I.compute_all(variant)
+            pd.testing.assert_frame_equal(CP.events(variant, ind).iloc[:t + 1], ev_full.iloc[:t + 1])
+            assert known(CP.find(variant, ind), t) == known(found, t)
 
 
 @pytest.mark.parametrize("t", CUTS)

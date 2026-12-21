@@ -3,10 +3,11 @@ Data layer: fetch daily bars and reference data from FMP, then validate them.
 
 load_all() makes about thirteen requests for an uncached stock (profile, the NYSE holiday list,
 quote, earnings, two chunks each of /full and /dividend-adjusted history, the symbol's dividends, SPY,
-the sector ETF, ^VIX and the economic calendar; eleven for an ETF, ten for SPY); a same-day re-run is
-served from the client's cache. Missing or plan-restricted data is recorded in `skipped` / `notes`
-and never filled in. A benchmark without dividend-adjusted prices falls back to split-adjusted /full
-prices (price return), and says so.
+the sector ETF, ^VIX and the economic calendar; eleven for an ETF, ten for SPY), and two more, for the
+last extended-hours trade and quote, when it runs between a close and the next open. A same-day re-run is
+served from the client's cache, except that those two are asked for again after C.EH_TTL_SECONDS.
+Missing or plan-restricted data is recorded in `skipped` / `notes` and never filled in. A benchmark
+without dividend-adjusted prices falls back to split-adjusted /full prices (price return), and says so.
 
 The NYSE calendar (market_calendar.py: FMP's holiday list united with the exchange rules, the rules
 alone when FMP's list cannot be loaded) drives validation: the partial-bar rule, the stale check and
@@ -22,6 +23,7 @@ import pandas as pd
 
 import config as C
 import dividends as D
+import extended_hours as EH
 import fmp_client
 import market_calendar as MC
 from symbols import normalize_symbol
@@ -493,6 +495,19 @@ def fetch_macro(client, as_of) -> tuple[list | None, dict, str | None]:
     return (None if problem else data), window, problem
 
 
+def fetch_extended(client, symbol) -> tuple[dict | None, str | None]:
+    """The last extended-hours trade and quote, one request each -> ({"trade": row|None, "quote": row|None}, None).
+    One of the two is enough; when both fail or come back empty the answer is (None, reasons)."""
+    rows, problems = {}, []
+    for key, endpoint in (("trade", EH.TRADE), ("quote", EH.QUOTE)):
+        rows[key], problem = _reference(client, endpoint, symbol)
+        if problem:
+            problems.append(f"{endpoint}: {problem}")
+    if rows["trade"] is None and rows["quote"] is None:
+        return None, "; ".join(problems)
+    return rows, None
+
+
 def load_all(client, ticker, now=None, start=None) -> dict:
     """Fetch and validate everything the analysis needs for `ticker` (see CONTRACT "fetch.py").
     `start` (a date) cuts the history requested for the symbol, e.g. to drop a pre-merger SPAC shell.
@@ -500,11 +515,13 @@ def load_all(client, ticker, now=None, start=None) -> dict:
 
     Requests, in order: profile, holidays-by-exchange, quote, earnings (stocks), /full and
     /dividend-adjusted history, dividends, the benchmarks (SPY unless it is the symbol, the sector
-    ETF for a stock), ^VIX and the economic calendar. The calendar comes before every request the
+    ETF for a stock), ^VIX, the economic calendar and, between the last bar's close and the next regular
+    open, the extended-hours trade and quote. The calendar comes before every request the
     client caches by the session rule, because it sets the client's cutoff (client.complete_from).
     Besides the bars and benchmarks it returns `calendar` (the NYSE MarketCalendar), `dividends`
     (parse_dividends entries; None when they could not be loaded), `macro_rows` (the economic-calendar
-    rows; None on failure or without a US row) and `macro_window`."""
+    rows; None on failure or without a US row), `macro_window` and `extended` (fetch_extended's rows; None
+    during a session, on stale bars or on failure)."""
     now = to_ny(now)
     symbol = normalize_symbol(ticker)
     today = pd.Timestamp(now.date())
@@ -638,10 +655,21 @@ def load_all(client, ticker, now=None, start=None) -> dict:
     if macro_rows is None:
         unavailable("macro_events", why)
 
+    # the last extended-hours price: only while the last bar's close is the latest regular price there is
+    extended = None
+    applies, why = EH.window(calendar, bars.index[-1], now)
+    if not applies:
+        skipped["extended_hours"] = why
+    else:
+        extended, why = fetch_extended(client, symbol)
+        if extended is None:
+            unavailable("extended_hours", why)
+
     return {
         "bars": bars, "spy": spy, "sector": sector, "sector_etf": sector_etf, "vix": vix,
         "profile": profile, "quote": quote, "earnings": earnings, "is_etf": is_etf,
         "calendar": calendar, "dividends": divs, "macro_rows": macro_rows, "macro_window": window,
+        "extended": extended,
         "data_quality": dq, "notes": notes, "skipped": skipped,
         "calls": client.stats["network_calls"] - calls_before,
         "connection": client.describe(),

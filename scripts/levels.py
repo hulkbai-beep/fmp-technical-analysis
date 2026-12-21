@@ -7,7 +7,8 @@ half the peak, neighbours a fraction of an ATR apart merged); each zone is score
 reacted on earlier tests (holds, breaks, role reversals, recent ones counting more) plus the weight
 of candidates in it. A support zone lies wholly below the close and a resistance zone wholly above
 it; a zone that holds the close is the current zone, on neither side. Trendlines along the swing
-lows and highs (swings.trendlines) are reported next to the zones, never mixed into them.
+lows and highs (swings.trendlines) and the Fibonacci prices of the window's main leg
+(swings.fibonacci) are reported next to the zones, never mixed into them.
 
 The zones are reference only: a map of where price traded or turned before, not a forecast of where
 it will turn next. The stops and targets in scenarios.py come from volatility bands.
@@ -740,7 +741,8 @@ def build_levels(ctx) -> dict:
     SMAs, anchored VWAPs and round numbers as weighted candidates; density zones scored by earlier
     reactions and candidate weight; the zone the last close is in (current_zone), and per side the
     nearest qualifying zone and the strongest within reach, up to C.LEVELS_PER_SIDE supports and
-    resistances; and the trendlines along the window's swing lows and highs."""
+    resistances; the trendlines along the window's swing lows and highs; and the Fibonacci
+    retracements of its main leg."""
     notes: list[str] = []
     bars = ctx.get("bars")
     if bars is not None and ctx.get("as_of"):
@@ -796,6 +798,9 @@ def build_levels(ctx) -> dict:
     supports, resistances = select_levels(zones, close, atr, C.LEVELS_PER_SIDE, C.LEVEL_MIN_SCORE, reach)
     current = current_zone(zones, close, atr, C.LEVEL_MIN_SCORE)
 
+    labelled = [(f"S{i}", z) for i, z in enumerate(supports, 1)] + [(f"R{i}", z) for i, z in enumerate(resistances, 1)]
+    labelled += [("Z", current)] if current else []
+
     extremes = _extremes(bars, r52, close, C.EXTREME_NEAR_ATR * atr)
     # a round-number zone that fills a place is used, so it is not one of the weak zones left out
     shown = {(z["zone_low"], z["zone_high"]) for z in supports + resistances}
@@ -820,6 +825,7 @@ def build_levels(ctx) -> dict:
                           "half_life_bars": major_half_life, "note": WEEKLY_PIVOT_NOTE.format(m=C.SWING_ATR)},
         "round_numbers": {**rounds, "note": ROUND_NOTE.format(m=C.ROUND_MIN_STEP_ATR)},
         "trendlines": SW.trendlines(window, atr_s, pivots),
+        "fibonacci": SW.fibonacci(window, atr, pivots, labelled),
         "supply_demand": bases,
         "volume_profile": profile,
         **r52,

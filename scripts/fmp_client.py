@@ -7,12 +7,13 @@ fmp-technical-analysis skill.
 - The API key is read from the FMP_API_KEY environment variable. It never appears
   in cache files, file names or printed output.
 - Responses are cached on disk. Daily price data, the quote, the earnings calendar and the
-  dividends are reused for the rest of the New York day (a same-day re-run makes no requests),
+  dividends are reused for the rest of the New York day (a same-day re-run requests none of them),
   except that a response cached before that day's bar is complete is refetched once that time
   has passed, so an intraday run cannot freeze a partial bar. The time is `complete_from(date)`
   when the caller sets it (fetch.load_all does, from the NYSE calendar: the session's close +
   15 minutes, 13:15 on an early close, the same cutoff its partial-bar rule uses), else
-  config.MARKET_CLOSE_BUFFER (16:15).
+  config.MARKET_CLOSE_BUFFER (16:15). The extended-hours trade and quote are kept for a few minutes
+  only (config.EH_TTL_SECONDS).
 - Endpoints that your plan does not include raise RestrictedEndpoint
   (or return None via try_get) instead of crashing an analysis.
 - A host that sends no HTTP response (timeout, refused, DNS) is tried twice; after that the
@@ -69,6 +70,8 @@ TTL_BY_ENDPOINT = {
     "profile": DAY,
     "holidays-by-exchange": C.CALENDAR_TTL_SECONDS,   # the exchange holiday list changes rarely
     "economic-calendar": C.MACRO_TTL_SECONDS,         # scheduled releases; times can be revised
+    "aftermarket-trade": C.EH_TTL_SECONDS,            # the last extended-hours price: a few minutes, so that the
+    "aftermarket-quote": C.EH_TTL_SECONDS,            # other horizon's run of the same report sees the same one
 }
 DEFAULT_TTL = DAY
 # Daily-bar endpoints, the quote, earnings and dividends: cached until the New York session they
@@ -514,6 +517,8 @@ def _probes(symbol, start, end):
         ("dividends", {"symbol": symbol}, ""),
         ("historical-price-eod/full", {"symbol": C.VIX, **window}, f"{C.VIX}, last 30 days"),
         ("economic-calendar", ahead, "next 30 days"),
+        ("aftermarket-trade", {"symbol": symbol}, ""),
+        ("aftermarket-quote", {"symbol": symbol}, ""),
         ("technical-indicators/sma", {"symbol": symbol, "periodLength": 50, "timeframe": "1day"},
          "periodLength=50 1day"),
         ("technical-indicators/rsi", {"symbol": symbol, "periodLength": 14, "timeframe": "1day"},

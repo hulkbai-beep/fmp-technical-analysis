@@ -286,9 +286,9 @@ def weekday_calendar() -> MarketCalendar                                # 无节
 
 | 阶段 | 项目 | 接口 | 要点 |
 |---|---|---|---|
-| 2 | 盘后/盘前价格警告 | `aftermarket-quote`、`aftermarket-trade` | 收盘后运行时，盘后价偏离收盘 > 1 ATR → 数据警告：情景触发价/止损可能开盘即失效；不改评分卡 |
+| 2 | 盘后/盘前价格警告（**已完成**，2026-12-21，合约 ta-3.5） | `aftermarket-quote`、`aftermarket-trade` | 收盘后运行时，盘后价偏离收盘 > 1 ATR → 数据警告：情景触发价/止损可能开盘即失效；不改任何已有读数（`scripts/extended_hours.py`） |
 | 2 | 财报时点（盘前/盘后）推断 | `historical-chart/1hour` | 最近几次财报看小时线的大波动在开盘还是前一日收盘后，把反应窗口精确到一天 |
-| 2 | 图表事件标记 | — | 在图表上标出除息日、FOMC/CPI 等（chart.js） |
+| 2 | 图表事件标记（**已完成**，2026-12-21） | — | 在图表上标出除息日、FOMC/CPI 等（chart.js）；宏观事件只有未来的，过去的发布日不在数据里 |
 | 3 | 板块轮动排名 | `sector-performance-snapshot`、`historical-sector-performance` 或 11 个板块 ETF | 所属板块在 11 个中排第几、排名在升还是在降 |
 | 3 | 行业 / 同行相对强弱 | `industry-performance-snapshot`、`stock-peers` | 个股 3/6 个月收益在同行中的百分位；只在 position 下开启以控制调用 |
 | 3 | 流通股换手率 | `shares-float` | 成交量 / 流通股，比 RVOL 更适合小盘股 |

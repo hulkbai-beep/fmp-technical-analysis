@@ -3,8 +3,9 @@ Chart data and the self-contained chart.html.
 
 build_chart_data(ctx, modules) turns the analysis context and the module outputs into one
 JSON-safe dict: the last ctx["hz"]["chart_bars"] daily bars (split-adjusted OHLCV), weekly
-candles over the same span, indicator series, levels, the volume profile,
-earnings markers and the summary panels (regime, conflicts, signal statistics, key numbers, data notes).
+candles over the same span, indicator series, levels, the volume profile, Fibonacci levels, classic
+chart patterns, earnings and ex-dividend markers, the scheduled events after the last bar, the extended-hours price
+and the summary panels (regime, conflicts, signal statistics, key numbers, data notes).
 Every number is computed here or in the modules; ui/chart.js only draws.
 
 write_chart_html(chart_data, path) writes one HTML file with ui/chart.css, ui/i18n.js and
@@ -22,7 +23,9 @@ import numpy as np
 import pandas as pd
 
 import candlesticks as CS
+import chart_patterns as CP
 import config as C
+import dividends as D
 import indicators as I
 import price_action as PA
 
@@ -36,10 +39,14 @@ LEVEL_KEYS = ("price", "zone_low", "zone_high", "sources", "touches", "holds", "
               "last_break", "holds_since_break", "volume_share", "score", "round_fill", "distance_pct", "distance_atr")
 MODULE_NAMES = ("market_context", "regime", "trend_momentum", "relative_strength", "mean_reversion",
                 "volume_flow", "volatility", "levels", "multi_timeframe", "event_risk", "dividends",
-                "macro_events", "signals", "price_action", "candlesticks", "conflicts", "scenarios", "risk")
+                "macro_events", "signals", "price_action", "candlesticks", "chart_patterns", "conflicts", "scenarios", "risk",
+                "extended_hours")
 TRENDLINE_KEYS = ("kind", "slope_per_bar", "price", "distance_pct", "distance_atr", "touches", "confirmed", "state",
                   "broken_on", "close_side")
 STRUCTURE_KEYS = ("state", "highs", "lows", "last_high", "prev_high", "last_low", "prev_low", "invalidation", "swings")
+MACRO_KEYS = ("id", "label", "tier", "date", "time_ny", "trading_days_to")
+EXTENDED_KEYS = ("session", "price", "time_ny", "reference_close", "dividend", "change_pct", "change_atr", "alert",
+                 "quote_confirms", "next_open")
 LIBRARY_KEYS = ("id", "name", "bias", "last_fired", "fires_total", "triggered_total", "horizon", "n", "hit_rate",
                 "median", "confidence", "base_median", "base_hit_rate", "edge_median", "edge_hit_rate")
 
@@ -222,6 +229,32 @@ def _earnings(ctx, modules: dict, bars: pd.DataFrame, start: pd.Timestamp) -> li
     return sorted(out, key=lambda r: r["date"])
 
 
+def _events(ctx, modules: dict, win: pd.DataFrame, primary: int) -> dict:
+    """The dated events of the main chart besides earnings. ex_dividends: those inside the window, on the bar their drop
+    landed on, then the next one. macro: the scheduled US releases inside the horizon, up to tier
+    C.CHART_MACRO_TIER; past ones are not in the data (the economic calendar is requested from as_of on)."""
+    matched = D.match_to_bars(win.index, ctx.get("dividends"), ctx.get("calendar"))["matched"]
+    ex = [{"date": e["ex_date"], "kind": "past", "bar_date": _iso(win.index[pos]), "amount": e["amount"]} for pos, e in matched]
+    nxt = _get(modules, "dividends", "next_ex_dividend") or {}
+    if nxt.get("date"):
+        ex.append({"kind": "next", **{k: nxt.get(k) for k in ("date", "amount", "calendar_days", "trading_days_to")}})
+    tier = C.CHART_MACRO_TIER.get(ctx.get("horizon"), 1)
+    coverage = _get(modules, "macro_events", "coverage") or {}
+    return {"horizon_days": primary, "ex_dividends": ex, "macro_tier": tier,
+            "macro": [{k: e.get(k) for k in MACRO_KEYS} for e in _get(modules, "macro_events", "within_horizon") or []
+                      if e.get("tier") is not None and e["tier"] <= tier],
+            # the last date FMP lists releases for, when that is before the end of the horizon
+            "macro_listed_through": coverage.get("listed_through") if coverage.get("complete") is False else None}
+
+
+def _extended(modules: dict) -> dict:
+    eh = modules.get("extended_hours") or {}
+    if not eh.get("available"):
+        return {"available": False, "reason": eh.get("reason") or "extended_hours module unavailable"}
+    return {"available": True, **{k: eh.get(k) for k in EXTENDED_KEYS},
+            "passed": [{"id": p["id"], "level": p["level"]} for p in eh.get("passed") or []]}
+
+
 # ---------------------------------------------------------------------------- panels
 def _levels(lv: dict) -> dict:
     if not lv.get("available"):
@@ -242,6 +275,7 @@ def _levels(lv: dict) -> dict:
             "current_zone": None if not cz else {**side([cz])[0], "close_position": cz.get("close_position")},
             # sloping support / resistance: the up line along the swing lows, the down line along the swing highs
             "trendlines": [line(tls[k]) for k in ("up", "down") if isinstance(tls.get(k), dict)],
+            "fibonacci": lv.get("fibonacci"),
             "high_52w": lv.get("high_52w"), "low_52w": lv.get("low_52w"),
             "lookback_bars": lv.get("lookback_bars"), "window_start": lv.get("window_start"),
             "notes": lv.get("notes") or []}
@@ -331,7 +365,8 @@ def _signals(modules: dict, primary: int) -> dict:
 
 
 def _pattern_block(name: str, payload, ctx, modules: dict, win: pd.DataFrame, primary: int, notes: list) -> dict:
-    """Chart 2 / chart 3 payload: the module's chart series plus its active and library tables."""
+    """A pattern module's chart payload (classic patterns on the main chart, charts 2 and 3): its chart series plus
+    its active and library tables."""
     mod = modules.get(name) or {}
     try:
         out = payload(ctx, modules, win.index)
@@ -343,7 +378,7 @@ def _pattern_block(name: str, payload, ctx, modules: dict, win: pd.DataFrame, pr
     out["primary_horizon"] = int(mod.get("primary_horizon") or primary)
     out["active"] = _active_table(mod, primary)
     out["library"] = [{k: r.get(k) for k in LIBRARY_KEYS} for r in mod.get("library") or []]
-    for key in ("recent", "last_doji", "lapsed", "entry_rule"):
+    for key in ("recent", "last_doji", "lapsed", "entry_rule", "forming"):
         if key in mod:
             out[key] = mod[key]
     return out
@@ -443,11 +478,14 @@ def build_chart_data(ctx, modules: dict) -> dict:
         "rs_spy": rs,
         "rs_spy_note": rs_note,
         "earnings_dates": earnings,
+        "events": _events(ctx, modules, win, primary),
+        "extended_hours": _extended(modules),
         "regime": _regime(modules),
         "conflicts": _conflicts(modules),
         "signals": _signals(modules, primary),
         "price_action": _pattern_block("price_action", PA.chart_payload, ctx, modules, win, primary, notes),
         "candlesticks": _pattern_block("candlesticks", CS.chart_payload, ctx, modules, win, primary, notes),
+        "chart_patterns": _pattern_block("chart_patterns", CP.chart_payload, ctx, modules, win, primary, notes),
         "key_numbers": _key_numbers(bars, ind, modules, levels, earnings),
     }
     data["data_notes"] = _data_notes(ctx, modules, notes)

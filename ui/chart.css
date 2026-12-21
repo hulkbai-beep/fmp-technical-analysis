@@ -14,6 +14,7 @@
   --vp: #9aa6b5; --va: #6d93d6; --line: #2563eb; --band: rgba(37, 99, 235, .06);
   --shadow: 0 4px 16px rgba(0, 0, 0, .10);
   --ema: #b45309; --wedge: #7c3aed; --tr-zone: rgba(100, 116, 139, .10); --tr-strip: rgba(100, 116, 139, .45);
+  --fib: #8a6d00; --cp: #1b1f24; --eh: #b45309;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
@@ -30,6 +31,7 @@
     --vp: #4d5866; --va: #4a6fb0; --line: #6ea0ff; --band: rgba(110, 160, 255, .07);
     --shadow: 0 4px 16px rgba(0, 0, 0, .45);
     --ema: #e0a33a; --wedge: #a78bfa; --tr-zone: rgba(148, 163, 184, .10); --tr-strip: rgba(148, 163, 184, .4);
+    --fib: #d6b24a; --cp: #e6e9ee; --eh: #f5a742;
   }
 }
 :root[data-theme="dark"] {
@@ -46,6 +48,7 @@
   --vp: #4d5866; --va: #4a6fb0; --line: #6ea0ff; --band: rgba(110, 160, 255, .07);
   --shadow: 0 4px 16px rgba(0, 0, 0, .45);
   --ema: #e0a33a; --wedge: #a78bfa; --tr-zone: rgba(148, 163, 184, .10); --tr-strip: rgba(148, 163, 184, .4);
+  --fib: #d6b24a; --cp: #e6e9ee; --eh: #f5a742;
 }
 
 * { box-sizing: border-box; }
@@ -145,9 +148,12 @@ button { font: inherit; }
 .ta-chartbox .pv { fill: var(--muted); font-weight: 400; }
 .ta-chartbox text.chip { fill: var(--on-accent); font-weight: 650; }
 .ta-chartbox text.lvl { font-size: 11px; font-weight: 650; }
-.ta-chartbox text.lvl.s { fill: var(--up); } .ta-chartbox text.lvl.r { fill: var(--down); } .ta-chartbox text.lvl.z { fill: var(--mid); }
-.ta-chartbox text.e { fill: var(--text); font-size: 10px; font-weight: 700; }
+.ta-chartbox text.lvl.s { fill: var(--up); } .ta-chartbox text.lvl.r { fill: var(--down); } .ta-chartbox text.lvl.z { fill: var(--mid); } .ta-chartbox text.lvl.x { fill: var(--eh); }
+.ta-chartbox text.e { fill: var(--text); font-size: 10px; font-weight: 700; } .ta-chartbox text.e.d { fill: var(--muted); }
+.ta-chartbox text.ev { fill: var(--text); font-size: 10.5px; font-weight: 650; } .ta-chartbox text.ev.minor { fill: var(--muted); font-weight: 500; }
 .ta-chartbox text.halo { paint-order: stroke; stroke: var(--card); stroke-width: 3px; stroke-linejoin: round; }
+.ta-chartbox text.fib { fill: var(--fib); font-size: 10px; font-weight: 650; }
+.ta-chartbox text.cp { fill: var(--cp); font-size: 11px; font-weight: 650; }
 .ta-chartbox .xh { stroke: var(--muted); stroke-width: 1; pointer-events: none; }
 .ta-chartbox text.mk { font-size: 10px; font-weight: 600; paint-order: stroke; stroke: var(--card); stroke-width: 3px; stroke-linejoin: round; }
 .ta-chartbox text.mk.b { font-weight: 750; }
@@ -172,10 +178,12 @@ button { font: inherit; }
 .ta-table tr.dim :is(td, .pos, .neg) { color: var(--muted); }
 .ta-sig th, .ta-sig td { padding: 5px 4px; }
 .ta-sig td:first-child { width: 100%; min-width: 0; }
+.ta-h4 { font-size: 12.5px; margin: 12px 0 2px; color: var(--muted); font-weight: 650; }
 .ta-small { font-size: 12px; color: var(--muted); margin: 6px 0 0; }
 .ta-list { margin: 4px 0 0; padding-left: 18px; font-size: 12.5px; }
 .ta-list li { margin: 2px 0; overflow-wrap: anywhere; }
 .ta-warn { background: var(--warn-bg); color: var(--warn-text); border-radius: 8px; padding: 8px 10px; font-size: 12.5px; margin: 0 0 8px; }
+.ta-warn.ta-eh { margin: 10px 0 0; line-height: 1.55; }
 .ta-notes h4 { font-size: 12.5px; margin: 10px 0 0; color: var(--muted); font-weight: 650; }
 .ta-notes h4:first-child { margin-top: 0; }
 .ta-disclaimer { font-size: 12px; color: var(--muted); margin: 14px 0 0; }

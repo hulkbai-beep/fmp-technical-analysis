@@ -36,6 +36,7 @@ How every number in `metrics.json` is produced. Parameter names in `CODE` refer 
 | NYSE holidays | `holidays-by-exchange`, `exchange=NYSE`, `HISTORY_START` through Dec 31 of next year, one request | `date, name, isClosed, adjCloseTime` (full closures and early closes) | the exchange calendar (section 1.7) |
 | Ex-dividend dates | `dividends`, one request | `date` (the ex-dividend date), `adjDividend` (split-adjusted amount), `dividend`, `frequency`, `declarationDate`, `recordDate`, `paymentDate`; includes ex-dates already announced | the `dividend` bar column (section 1.8), the `dividends` module |
 | US macro calendar | `economic-calendar`, `MACRO_WINDOW_DAYS` = 89 days starting on `as_of`, one request | `date` (UTC), `country`, `event`, `impact` | the `macro_events` module |
+| Extended-hours price | `aftermarket-trade`, `aftermarket-quote`, one request each, only between the last bar's close and the next regular open | `price`; `bidPrice`, `askPrice`; `timestamp` (epoch milliseconds) | the `extended_hours` module (section 3 N), nothing else |
 
 - `^VIX` (with the caret) is the VIX index on FMP; `VIX` is a different instrument.
 - FMP's daily `vwap` field is (O+H+L+C)/4. It is ignored.
@@ -46,8 +47,8 @@ How every number in `metrics.json` is produced. Parameter names in `CODE` refer 
   SPY itself skips relative strength vs SPY and reuses its own split-adjusted bars as the benchmark (no
   extra request), so its market-context and regime readings cannot disagree. FMP labels SPY's sector "Financial Services", which means nothing for an ETF, so the snapshot
   leaves `sector` empty for ETFs.
-- Every symbol, ETFs and SPY included, gets the holiday list, its own ex-dividend dates and the economic
-  calendar.
+- Every symbol, ETFs and SPY included, gets the holiday list, its own ex-dividend dates, the economic
+  calendar and, after a close, its extended-hours price.
 
 ### 1.2 Which price series drives what
 
@@ -95,6 +96,8 @@ dividend adjustment.
     cached by the session rule, whose cutoff it sets (section 1.4)
   - ETF: 11 (no earnings, no sector ETF)
   - SPY itself: 10 (no earnings, no sector ETF, no separate SPY request)
+  - every symbol: 2 more, last, when the run falls between the last bar's close and the next regular open
+    (aftermarket-trade, aftermarket-quote)
   - Histories under about 19 years need one request per price endpoint.
 
 ### 1.4 Caching
@@ -110,7 +113,7 @@ dividend adjustment.
   15 minutes, so 16:15, and 13:15 on a 13:00 early close (`fetch.load_all` gives the client the NYSE
   calendar's cutoff before its first such request); a client without a calendar (`fmp_client.py get`,
   `crosscheck.py`) uses `MARKET_CLOSE_BUFFER` = 16:15. On weekends, the same date is enough.
-  - A same-day re-run makes zero requests.
+  - A same-day re-run makes zero requests, apart from the two extended-hours ones (below).
   - A run made during the session is refetched once the bar is complete, so a partial bar is never
     frozen: on an early-close day a copy cached at noon is refetched from 13:15, the moment validation
     takes today's bar as complete.
@@ -124,6 +127,8 @@ dividend adjustment.
   - The holiday request's parameters change once a year, so it is nearly always a cache hit.
   - The economic-calendar window depends on `as_of` only, not on the horizon, so the second horizon of
     `--contract` is served from the cache. A re-run more than 12 hours after the first requests it again.
+  - The extended-hours trade and quote are kept `EH_TTL_SECONDS` = 5 minutes: long enough for the second
+    horizon of one report to see the same price, short enough for a later run to see a new one.
 - `--refresh` bypasses the cache.
 - **Retries and rate limit:** on HTTP 429, 5xx and network errors a request is tried up to 4 times
   with exponential backoff, under a token-bucket rate limit (`FMP_MAX_PER_MIN`, default 280 per minute).
@@ -167,7 +172,9 @@ keeps the weekday rules: 16:15 (`MARKET_CLOSE_BUFFER`), weekdays for the stale c
   window always lists US releases, so `macro_events` is unavailable with the reason, never "no events".
 - **Where it is recorded:** `meta.skipped[<module>]`, `meta.restricted` and the notes.
   - The analysis continues without the affected input and fills nothing in.
-  - Skip keys: `profile`, `quote`, `earnings`, `sector`, `spy`, `vix`, `dividends`, `macro_events`.
+  - Skip keys: `profile`, `quote`, `earnings`, `sector`, `spy`, `vix`, `dividends`, `macro_events`,
+    `extended_hours`. The last one also appears, with its reason and without a note, whenever the check does not
+    apply (during a session, or on stale bars): then nothing is missing.
 - **Modules** whose inputs are missing report `available: false` with the reason. They are listed in
   `meta.modules_unavailable`.
 - **The NYSE holiday list** has no skip key: without it the built-in exchange rules stand in (section
@@ -604,6 +611,25 @@ crosscheck, contract and UI, not just a config entry.
     it (the fan principle);
   - the window is the levels window, so the swing run gives the trendline of the last six months and the
     position run the one of the last two years. Like the zones, trendlines are reference only.
+- **Fibonacci** (`levels.fibonacci`; `swings.fibonacci`): the retracements and extensions of the window's main
+  leg, reported next to the zones and never mixed into them (they are not level candidates and set no trigger,
+  stop or target).
+  - **the leg** runs between the window's highest high and lowest low in the order they came. When the high came
+    last it is the advance into it from the lowest confirmed swing low before it; when the low came last, the
+    decline into it from the highest confirmed swing high before it. The start is a ZigZag swing (1.5 ATR), so
+    the leg begins at a turn a chart shows and not at the window's edge;
+  - **an undone leg:** once price has moved back more than the last ratio (78.6%), the old leg no longer
+    describes the chart and the move back becomes the leg, if it spans `FIB_MIN_LEG_ATR` = 3 ATR. Without
+    any leg of 3 ATR the reading is unavailable, with its `reason`;
+  - **retracements** (`FIB_RETRACEMENTS` = 0.382, 0.5, 0.618, 0.786): the leg's end less that share of it.
+    `reached` = price traded there after the end. Half is Dow's and Gann's ratio, not a Fibonacci number, and
+    charts always carry it (Murphy, ch. 4). **Extensions** (`FIB_EXTENSIONS` = 1.272, 1.618): the leg's start plus
+    that multiple of it; a price below zero is left out;
+  - `retraced` = the share given back at the last close (negative beyond the leg's end), `max_retraced` = the most
+    given back since the end. `end.provisional` is true until the end is a confirmed swing: a new extreme then
+    moves every price;
+  - `zone` names the key zone a price falls in (S1.., R1.., Z; within `TEST_TOL_ATR` = 0.1 ATR). It is a label:
+    neither the zone nor its score changes.
 - **Reference only:** `levels.evidence` = `{note}` (`LEVELS_EVIDENCE_NOTE`). The report, the chart and the
   contract (`levels_note`) carry the note. Read the zones as where price has traded or turned before, not
   as predictions.
@@ -739,9 +765,9 @@ Stocks, ETFs and SPY alike, from the parsed dividends (section 1.8) and the bars
 
 ---
 
-### M. Price action (`price_action`) and candlestick patterns (`candlesticks`)
-Two further pattern libraries, both context. The rules,
-parameters (`PA_*`, `CS_*` in config.py) and what the daily-bar approximation leaves out are in
+### M. Price action (`price_action`), candlestick patterns (`candlesticks`) and classic chart patterns (`chart_patterns`)
+Three further pattern libraries, all context. The rules,
+parameters (`PA_*`, `CS_*`, `CP_*` in config.py) and what the daily-bar approximation leaves out are in
 [patterns.md](patterns.md). In short:
 - **Price action:** daily-bar versions of Al Brooks' reading: bar types (trend bar, weak bar, doji) and
   signal-bar quality, the market state (tight / broad channel or trading range against the EMA20), the
@@ -802,9 +828,51 @@ parameters (`PA_*`, `CS_*` in config.py) and what the daily-bar approximation le
   `zone_high`, `sources`); `at_level` is `null` when the key levels are unavailable. The zones are the
   horizon's key levels as of the last bar. It is a label only: the statistics stay those of the pattern
   wherever it formed, since a per-location record would need the levels as they stood on every past bar.
+- **Classic chart patterns** (`chart_patterns.py`): head and shoulders tops and bottoms, ascending, descending and
+  symmetrical triangles, and bull and bear flags. Six rules (`cp_*`), each with a line, a break, a measured
+  target and a price that voids it. What each choice rests on:
+  - **The swings are the skill's own** (`swings.zigzag`), at 1.5 and 3 ATR, so a shoulder is a swing in every other
+    module too, and a small and a large pattern are both seen. A pattern is known only from the bar that confirms
+    its last swing.
+  - **A break is a close** 0.25 ATR beyond the line, the tolerance of the trendlines. Edwards and Magee ask for a
+    decisive close (3%), which on a quiet index is several ATRs and on a volatile stock less than one; an ATR
+    share asks the same of both.
+  - **The proportions** (shoulders within a third of the height of each other and at least that far from the
+    neckline, neither side more than 3 times the other, a head that is the extreme since as many bars before the
+    pattern, a triangle that has narrowed to 75% of its base) turn "roughly symmetrical" and "converging" into
+    numbers. They were set by looking at the charts of what the rules drew, not by the returns that followed.
+  - **The target** is Murphy's measuring technique: the height, the base or the pole projected from the break.
+  - **Statistics** start at the close of the breaking bar. The patterns are rare on one stock, so the sample label
+    matters more than the figures.
 - **Statistics:** the same machinery as section 4 (`signal_stats.OutcomeCache`, `active_rows`): active
   rows with same-regime baselines, plus a `library` table of every rule at the primary horizon against
   the unconditional baseline.
+
+### N. Extended-hours price (`extended_hours`)
+
+Every other number comes from the last complete daily bar. Between that close and the next regular open the stock
+can already trade somewhere else, so this module compares the two and warns. It runs last, and no other module
+reads it.
+
+- **When:** from the close of the `as_of` session (13:00 on an early close) to the next NYSE session's
+  `SESSION_OPEN`, weekends and holidays included. At any other time the two endpoints describe another night: they
+  are not requested, and `available` is false with the `reason`.
+- **Price:** the last trade (`basis` `last_trade`), or the bid-ask midpoint (`bid_ask_midpoint`) without one. Rows
+  dated before the close are not used, nor is a bid and ask that is one-sided, crossed or more than `EH_QUOTE_ATR` =
+  0.5 ATR wide. `quote_confirms` is true when the midpoint lies within 0.5 ATR of the trade. When it does not, the
+  later of the two is used and a note says so: extended-hours tapes carry odd prints, and a quote can be hours old.
+- **Distance:** `change_pct` and `change_atr` are measured from `reference_close`: the close, less the `dividend` in
+  the pre-market of an ex-dividend date, when the stock already trades without it.
+- **Warning:** `alert` is true more than `EH_ALERT_ATR` = 1 ATR away, and `warning` holds the text. One ATR is the
+  range of an ordinary full day; the line is a convention, not a statistic.
+- **`passed`:** the run's own prices that lie between the close and the extended-hours price: the scenario triggers,
+  then the stops, then scenario zones and targets, each nearest the close first. A price with two names is listed
+  once. Passing a trigger does not fire it (it needs a daily close beyond it, section 6), and a stop would fill near
+  the open, beyond its level.
+- **Splits:** the bars are still on the old basis on the evening before a split takes effect. A move of more than
+  `EH_BIG_MOVE` = 30% gets a note to check for a split or a bad print.
+
+---
 
 ## 4. Signal statistics (`signals`)
 
@@ -972,8 +1040,10 @@ drop out.
 | Size of the ex-dividend drop | the full split-adjusted dividend (`adjDividend`) | the actual open also reflects news and order flow |
 | Early closes | an early close only the rules know (FMP's list is incomplete before about 2013) closes at `EARLY_CLOSE_DEFAULT` = 13:00 | early closes only decide whether today's bar is complete |
 | Macro event times | FMP's published times, converted from UTC to New York; a date-only row (00:00 UTC) has no time and maps to that day's session | FMP may revise a time; the 12-hour cache picks it up |
+| Extended-hours price | the last trade or the bid-ask midpoint of thin trading, up to 5 minutes old | it only warns: no other number is computed from it |
 | Price-action entries | a stop at the signal bar's high (low), filled at that price or at the next open when it gaps beyond it; MAE includes the whole entry bar | daily bars: no tick offset, no intraday order of the entry bar's high and low |
 | Major trend reversal | the break of the trend is a swing with a close on the other side of the EMA20 | Brooks' trendline break is a judgement; the EMA is his own reference for the trend |
+| Classic chart patterns | fixed proportions on ZigZag swings (`CP_*`); a pattern is known only once its last swing is confirmed | a chartist judges them by eye; a rule that uses no later bar sees them later than the eye does |
 | Macro event list | tiers by event name (`MACRO_GROUPS`); releases other than FOMC dates are listed only about 6-8 weeks ahead, FOMC dates up to the request window's end (`coverage`) | FMP's impact label changes between releases of one event |
 
 ---
@@ -986,7 +1056,17 @@ drop out.
   - the nearest 3 supports and resistances as zones;
   - the up and down trendlines of the levels window (dash-dot while intact, dotted once broken, with a
     dot at each of their two points); the key-levels card lists them under the zones;
-  - earnings markers;
+  - the Fibonacci leg (thin dotted line) with its retracements and extensions (dashed, from the leg's start;
+    paler once reached), and their prices in the key-levels card;
+  - classic chart patterns: neckline, triangle sides or flag channel up to the break, with an arrow on the
+    breaking bar; the ones that broke more than 60 bars ago start switched off. A card below lists them;
+  - earnings dates (E) and ex-dividend dates (D) on the time axis, the next one dashed;
+  - right of the last candle, a shaded area for the next h sessions (10 or 60) with the events scheduled in them:
+    earnings, the ex-dividend date and the macro events up to tier `CHART_MACRO_TIER` (2 for swing, 1 for position,
+    where 60 sessions hold too many tier-2 releases to label). Its sessions are evenly spaced on a scale of their
+    own, and panning back moves it out of the view. Past macro dates are not in the data and not drawn;
+  - with `extended_hours.alert`, the extended-hours price as a dashed line and axis tag, and the warning with the
+    prices it has passed above the chart;
   - a volume-profile sidebar (POC, value area);
   - volume with RVOL, RSI(14) with 30/70 lines, and the RS line vs SPY rebased to 100 at the window start.
 - **Charts 2 and 3:** below the main chart, daily candles over the same window: price action after
@@ -1034,14 +1114,15 @@ with FMP's `technical-indicators/sma` (periodLength 50 and 100, timeframe 1day) 
 - Top-level keys in this order: `ticker`, `as_of`, `data_source`, `horizon`, `snapshot`,
   `data_quality`, `market_context`, `regime`, `trend_momentum`, `relative_strength`, `mean_reversion`,
   `volume_flow`, `volatility`, `levels`, `multi_timeframe`, `event_risk`, `dividends`, `macro_events`,
-  `signals`, `price_action`, `candlesticks`, `conflicts`, `scenarios`, `risk`, `meta`.
+  `signals`, `price_action`, `candlesticks`, `chart_patterns`, `conflicts`, `scenarios`, `risk`,
+  `extended_hours`, `meta`.
 - **Values:** floats are rounded to `METRICS_SIG_DIGITS` = 6 significant digits, dates are
   `YYYY-MM-DD`, and `null` means "not computable" (the module's `notes` say why). Percent-like values
   are fractions (0.05 = 5%).
 - **`meta`** holds network calls, cache hits, restricted endpoints, errors, skipped data,
   `modules_unavailable`, notes, the connection (`route`, `base`, `tls_verify`; never the key) and a
-  `config_snapshot` of the key parameters (including the `calendar`, `dividends` and `macro` settings and
-  the context SMA periods, `indicators.sma_context`).
+  `config_snapshot` of the key parameters (including the `calendar`, `dividends`, `macro` and `extended_hours`
+  settings and the context SMA periods, `indicators.sma_context`).
 - **Module failures:** a module that raises becomes `available: false` with "internal error: …" and is
   listed in `meta.errors`. The rest of the run continues.
 
@@ -1053,7 +1134,8 @@ with FMP's `technical-indicators/sma` (periodLength 50 and 100, timeframe 1day) 
   through the end of the year after next.
 - Macro events are scheduled dates only: the plan gives no past releases, so there are no statistics of
   how this stock moved on them, and FMP's listing reaches only some weeks ahead (`coverage`).
-- Daily data only. VWAP and the volume profile are approximations, and intraday structure is invisible.
+- Daily data only, apart from the extended-hours check. VWAP and the volume profile are approximations, and
+  intraday structure is invisible.
 - Benchmarks cover the last 5 years, so RS lines, beta and the VIX percentile use at most that span.
 - The default route is FMP's official API with certificate verification on. A third-party proxy
   (`FMP_BASE_URL`) may serve data that differs from it; the report names the data source, and key

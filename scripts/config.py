@@ -175,6 +175,12 @@ STRUCTURE_SWINGS = 6              # labelled swings listed (HH, HL, LH, LL)
 TRENDLINE_TOL_ATR = 0.25          # a swing within this many ATRs of a trendline touches it; a close further beyond breaks it
 TRENDLINE_MIN_BARS = 20           # a trendline's two defining swings are at least this many bars apart (about a month)
 TRENDLINE_MIN_SLOPE_ATR = 0.01    # ... and it rises (falls) at least this many ATRs a bar, ~2.5 ATR a year: flatter is a level
+# Fibonacci retracements and extensions of the window's main leg (swings.fibonacci): a reading next to the zones,
+# never a level candidate
+FIB_RETRACEMENTS = (0.382, 0.5, 0.618, 0.786)   # shares of the leg given back; a move back beyond the last one undoes
+                                  # the leg, and that move back becomes the leg
+FIB_EXTENSIONS = (1.272, 1.618)   # projections beyond the leg's end, as multiples of the leg measured from its start
+FIB_MIN_LEG_ATR = 3.0             # a shorter leg is not measured
 
 # ---------------------------------------------------------------------------- multi-timeframe
 WEEKLY_RULE = "W-FRI"
@@ -246,6 +252,15 @@ MACRO_EXCLUDE = (r"Jobless Claims",)   # weekly claims: high-frequency noise in 
 MACRO_FAR_AHEAD_GROUPS = ("fomc", "fomc_minutes")   # FMP lists these months ahead and every other release only
                                   # ~6-8 weeks ahead: the last other US row dates how far the listing is complete
 
+# ---------------------------------------------------------------------------- extended hours (extended_hours.py)
+# The last after-hours or pre-market price against the close every reading uses, checked only between that close and
+# the next regular open.
+EH_ALERT_ATR = 1.0                # more than this many ATRs away from the close -> the warning
+EH_QUOTE_ATR = 0.5                # the bid and ask count when at most this many ATRs apart, and confirm the last trade when
+                                  # their midpoint is within this many ATRs of it
+EH_BIG_MOVE = 0.30                # beyond this share of the close a split taking effect or a bad print is as likely: a note
+EH_TTL_SECONDS = 300              # the two extended-hours requests are cached this long (the other horizon's run reuses them)
+
 # ---------------------------------------------------------------------------- signal statistics
 SIGNAL_ACTIVE_BARS = 3            # "active" = fired on the last bar or within the 2 bars before it
 SIGNAL_PARAMS = {
@@ -310,6 +325,26 @@ CS_DOJI_BODY = 0.1                # doji: body <= this share of the range
 CS_STAR_BODY = 0.3                # star: middle body <= this share of the first bar's body
 CS_SOLDIER_SHADOW = 0.25          # three soldiers / crows: closing shadow <= this share of the range
 
+# ---------------------------------------------------------------------------- classic chart patterns (chart_patterns.py, chart 1)
+# Head and shoulders, triangles and flags as Edwards & Magee and Murphy describe them; references/patterns.md has the rules.
+CP_SWING_ATRS = (1.5, 3.0)        # ZigZag sizes the swings of a pattern come from: small and large patterns
+CP_MIN_BARS, CP_MAX_BARS = 20, 126   # bars from the first to the last swing of a head and shoulders or a triangle (1-6 months)
+CP_MIN_HEIGHT_ATR = 3.0           # head to neckline / base of the triangle: at least this many ATRs
+CP_BREAK_ATR = 0.25               # a close this many ATRs beyond the pattern's line breaks it (like a trendline)
+CP_HEAD_ATR = 0.5                 # the head stands out from both shoulders by at least this many ATRs
+CP_SHOULDER_TOL = 1.0 / 3.0       # the shoulders, and the two neckline points, differ by at most this share of the height,
+                                  # and each shoulder stands at least this share of it from the neckline
+CP_SIDE_RATIO = 3.0               # head to one shoulder takes at most this many times the bars of the other side
+CP_FLAT_ATR = 0.5                 # a triangle side whose two swings are within this many ATRs is flat
+CP_NARROW = 0.75                  # a triangle's width at its last swing is at most this share of its base
+CP_FIRST_LEG = 0.5                # the second leg of a triangle gives back at least this share of the first: otherwise the
+                                  # first leg is the trend into a small pause, not a side of the triangle
+CP_POLE_ATR, CP_POLE_BARS = 4.0, 10   # a flag's pole: at least this many ATRs within this many bars
+CP_FLAG_MIN_BARS, CP_FLAG_MAX_BARS = 5, 15   # bars in the flag
+CP_FLAG_RETRACE = 0.5             # ... which gives back at most this share of the pole
+CP_FLAG_SLOPE_ATR = 0.05          # ... and drifts at most this many ATRs a bar with the pole (flat, or against it)
+CP_RECENT_BARS = 60               # breaks this recent are listed with what came of them
+
 # ---------------------------------------------------------------------------- scenarios / risk
 TARGET_ZONE_ATR = 0.25            # target zones = level +/- this many ATRs
 TRIGGER_RVOL = 1.5                # "on above-average volume" in scenario triggers
@@ -354,6 +389,8 @@ LEVELS_EVIDENCE_NOTE = ("reference only: zones where price traded or turned befo
 # ---------------------------------------------------------------------------- chart (chart.html)
 CHART_PRICE_DECIMALS = 4          # decimals kept for prices (candles, SMAs, AVWAPs, levels)
 CHART_VALUE_SIG_DIGITS = 6        # significant digits kept for other floats (at least CHART_PRICE_DECIMALS decimals)
+CHART_MACRO_TIER = {"swing": 2, "position": 1}   # macro events drawn after the last candle: up to this tier (60 sessions hold
+                                  # too many tier-2 releases to label)
 
 # ---------------------------------------------------------------------------- output (analyze.py)
 METRICS_SIG_DIGITS = 6            # metrics.json floats are rounded to this many significant digits

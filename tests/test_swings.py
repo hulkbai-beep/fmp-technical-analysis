@@ -1,5 +1,5 @@
-"""Tests for scripts/swings.py: weekly swing pivots, the swing structure, trendlines and channel lines, on hand-built
-bars with known answers (no network). swing_pivots itself is tested in test_levels.py."""
+"""Tests for scripts/swings.py: weekly swing pivots, the swing structure, trendlines, channel lines and Fibonacci
+retracements, on hand-built bars with known answers (no network). swing_pivots itself is tested in test_levels.py."""
 import numpy as np
 import pandas as pd
 import pytest
@@ -341,10 +341,103 @@ def test_trendlines_ignore_pivots_outside_the_window():
     assert up["slope_per_bar"] == pytest.approx(0.3)
 
 
+# ---------------------------------------------------------------------------- Fibonacci
+def legs(*points):
+    """Bars whose closes run straight between (bar, price) points, high / low 0.5 around them."""
+    return frame(np.interp(np.arange(points[-1][0] + 1), *zip(*points)))
+
+
+def fib(df, atr=1.0, **kw):
+    return SW.fibonacci(df, atr, SW.swing_pivots(df, flat_atr(df, atr)), **kw)
+
+
+def test_fibonacci_retraces_the_main_up_leg_of_the_window():
+    df = legs((0, 100), (10, 90), (40, 130), (50, 114), (54, 118))
+    out = fib(df)
+    # from the lowest confirmed swing low (89.5 on bar 10) up to the window's high (130.5 on bar 40)
+    assert (out["available"], out["direction"]) == (True, "up")
+    assert out["start"] == {"date": day(df, 10), "price": 89.5}
+    assert out["end"] == {"date": day(df, 40), "price": 130.5, "provisional": False}
+    assert (out["bars"], out["bars_since_end"]) == (30, 14)
+    assert out["size_atr"] == pytest.approx(41.0) and out["size_pct"] == pytest.approx(130.5 / 89.5 - 1)
+    assert [x["ratio"] for x in out["retracements"]] == [0.382, 0.5, 0.618, 0.786]
+    assert [x["price"] for x in out["retracements"]] == pytest.approx([130.5 - r * 41 for r in (0.382, 0.5, 0.618, 0.786)])
+    # the low of the pullback is 113.5: 38.2% (114.84) was reached, half (110) was not
+    assert [x["reached"] for x in out["retracements"]] == [True, False, False, False]
+    assert out["max_retraced"] == pytest.approx((130.5 - 113.5) / 41) and out["retraced"] == pytest.approx((130.5 - 118) / 41)
+    assert [(x["ratio"], x["price"]) for x in out["extensions"]] == \
+        [(1.272, pytest.approx(89.5 + 1.272 * 41)), (1.618, pytest.approx(89.5 + 1.618 * 41))]
+    assert all("reached" not in x for x in out["extensions"])
+    for x in out["retracements"] + out["extensions"]:
+        assert x["distance_pct"] == pytest.approx(x["price"] / 118 - 1) and x["distance_atr"] == pytest.approx(x["price"] - 118)
+
+
+def test_fibonacci_mirrors_a_down_leg():
+    up, down = legs((0, 100), (10, 90), (40, 130), (50, 114), (54, 118)), legs((0, 100), (10, 110), (40, 70), (50, 86), (54, 82))
+    a, b = fib(up), fib(down)
+    assert b["direction"] == "down" and (b["start"]["price"], b["end"]["price"]) == (110.5, 69.5)
+    for k in ("retraced", "max_retraced", "size_atr", "bars", "bars_since_end"):
+        assert b[k] == pytest.approx(a[k]), k
+    for x, y in zip(a["retracements"] + a["extensions"], b["retracements"] + b["extensions"]):
+        assert y["price"] == pytest.approx(200 - x["price"]) and y.get("reached") == x.get("reached")
+
+
+def test_a_leg_that_was_undone_gives_way_to_the_move_back():
+    pts = ((0, 100), (10, 90), (40, 130), (70, 95), (76, 101))
+    out = fib(legs(*pts))                                                 # 36 of 41 given back: 88%
+    assert (out["direction"], out["start"]["price"], out["end"]["price"]) == ("down", 130.5, 94.5)
+    assert out["max_retraced"] == pytest.approx((101.5 - 94.5) / 36)
+    again = fib(legs(*pts, (90, 125)))                                    # ... and that move is undone in turn
+    assert (again["direction"], again["start"]["price"], again["end"]["price"]) == ("up", 94.5, 125.5)
+    assert again["end"]["provisional"] is True and again["max_retraced"] < 0.05
+
+
+def test_fibonacci_end_moves_until_it_is_a_confirmed_swing():
+    pts = ((0, 100), (10, 90), (40, 130))
+    out = fib(legs(*pts))
+    assert out["end"]["provisional"] is True and out["bars_since_end"] == 0
+    # nothing has traded since, but the end's own bar closed 0.5 below its high
+    assert out["retraced"] == out["max_retraced"] == pytest.approx(0.5 / 41)
+    assert fib(legs(*pts, (43, 133)))["end"]["price"] == 133.5
+    beyond = fib(legs(*pts, (50, 125), (52, 130.4)))
+    assert beyond["end"]["price"] == 130.9 and beyond["end"]["provisional"] is True
+
+
+def test_the_close_of_the_ends_own_bar_counts_as_a_retracement():
+    df = legs((0, 100), (10, 90), (40, 100))
+    df.iloc[-1, df.columns.get_loc("high")] = 110.0                       # a spike that closed 10 of 20.5 lower
+    out = fib(df)
+    assert out["end"]["price"] == 110.0 and out["max_retraced"] == pytest.approx(10 / 20.5)
+    assert [x["reached"] for x in out["retracements"]] == [True, False, False, False]
+
+
+def test_fibonacci_names_the_zone_a_price_falls_in():
+    df = legs((0, 100), (10, 90), (40, 130), (50, 114), (54, 118))
+    zone = lambda lo, hi: {"price": (lo + hi) / 2, "zone_low": lo, "zone_high": hi}  # noqa: E731
+    out = fib(df, zones=[("S1", zone(114, 114.75)), ("S2", zone(109, 112)), ("R1", zone(150, 160)), ("Z", zone(109.5, 110.2))])
+    got = {x["ratio"]: x["zone"] for x in out["retracements"] + out["extensions"]}
+    # 114.84 lies 0.09 ATR above S1; 110 lies in S2 and Z, whose price is nearer; 155.84 in R1; 105.2 in none
+    assert got == {0.382: "S1", 0.5: "Z", 0.618: None, 0.786: None, 1.272: None, 1.618: "R1"}
+
+
+def test_fibonacci_needs_a_leg_of_three_atr_out_of_a_confirmed_swing():
+    assert fib(legs((0, 100), (30, 101)))["available"] is False           # no swing at all
+    out = fib(legs((0, 100), (10, 90), (40, 130), (54, 118)), atr=15.0)   # 41 points are fewer than 3 x 15
+    assert out["available"] is False and "3 ATR" in out["reason"] and out["rule"] and out["min_leg_atr"] == 3.0
+    flat = legs((0, 100), (30, 101))
+    assert SW.fibonacci(flat, None, {"highs": [], "lows": []})["reason"] == "close or ATR unavailable"
+
+
+def test_an_extension_below_zero_is_left_out():
+    out = fib(legs((0, 60), (10, 70), (40, 12), (50, 20)))                # 70.5 down to 11.5: 1.618 x 59 is below zero
+    assert out["direction"] == "down" and out["extensions"] == []
+    assert len(fib(legs((0, 60), (10, 70), (40, 20), (50, 28)))["extensions"]) == 1
+
+
 # ---------------------------------------------------------------------------- no look-ahead
 @pytest.mark.parametrize("t", (420, 555, 698))
 def test_swings_do_not_look_ahead(t):
-    """Weekly pivots, the structure and the trendlines as of bar t do not change when later bars do."""
+    """Weekly pivots, the structure, the trendlines and the Fibonacci leg as of bar t do not change when later bars do."""
     from conftest import synthetic_bars
     bars = synthetic_bars(700, seed=11, vol=0.02)
     wild = bars.copy()
@@ -359,10 +452,10 @@ def test_swings_do_not_look_ahead(t):
         weekly = SW.weekly_pivots(head)
         return (daily, weekly, SW.swing_structure(head, daily, float(atr.iloc[-1])),
                 SW.swing_structure(head, weekly, weekly["atr_weekly"], float(atr.iloc[-1])),
-                SW.trendlines(head.iloc[-252:], atr, daily))
+                SW.trendlines(head.iloc[-252:], atr, daily), SW.fibonacci(head.iloc[-252:], float(atr.iloc[-1]), daily))
 
-    daily, weekly, st, st_w, tl = read(bars)
-    assert read(wild) == (daily, weekly, st, st_w, tl)
+    daily, weekly, st, st_w, tl, fb = read(bars)
+    assert read(wild) == (daily, weekly, st, st_w, tl, fb) and fb["available"]
     assert weekly["available"] and st["available"] and st_w["available"]
     # a pivot is known only once a later bar (a later complete week) has confirmed it
     assert all(p["date"] < p["confirmed"] <= day(bars, t) for p in daily["highs"] + daily["lows"])
