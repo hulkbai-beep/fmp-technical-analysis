@@ -604,6 +604,25 @@ crosscheck, contract and UI, not just a config entry.
     it (the fan principle);
   - the window is the levels window, so the swing run gives the trendline of the last six months and the
     position run the one of the last two years. Like the zones, trendlines are reference only.
+- **Fibonacci** (`levels.fibonacci`; `swings.fibonacci`): the retracements and extensions of the window's main
+  leg, reported next to the zones and never mixed into them (they are not level candidates and set no trigger,
+  stop or target).
+  - **the leg** runs between the window's highest high and lowest low in the order they came. When the high came
+    last it is the advance into it from the lowest confirmed swing low before it; when the low came last, the
+    decline into it from the highest confirmed swing high before it. The start is a ZigZag swing (1.5 ATR), so
+    the leg begins at a turn a chart shows and not at the window's edge;
+  - **an undone leg:** once price has moved back more than the last ratio (78.6%), the old leg no longer
+    describes the chart and the move back becomes the leg, if it spans `FIB_MIN_LEG_ATR` = 3 ATR. Without
+    any leg of 3 ATR the reading is unavailable, with its `reason`;
+  - **retracements** (`FIB_RETRACEMENTS` = 0.382, 0.5, 0.618, 0.786): the leg's end less that share of it.
+    `reached` = price traded there after the end. Half is Dow's and Gann's ratio, not a Fibonacci number, and
+    charts always carry it (Murphy, ch. 4). **Extensions** (`FIB_EXTENSIONS` = 1.272, 1.618): the leg's start plus
+    that multiple of it; a price below zero is left out;
+  - `retraced` = the share given back at the last close (negative beyond the leg's end), `max_retraced` = the most
+    given back since the end. `end.provisional` is true until the end is a confirmed swing: a new extreme then
+    moves every price;
+  - `zone` names the key zone a price falls in (S1.., R1.., Z; within `TEST_TOL_ATR` = 0.1 ATR). It is a label:
+    neither the zone nor its score changes.
 - **Reference only:** `levels.evidence` = `{note}` (`LEVELS_EVIDENCE_NOTE`). The report, the chart and the
   contract (`levels_note`) carry the note. Read the zones as where price has traded or turned before, not
   as predictions.
@@ -739,9 +758,9 @@ Stocks, ETFs and SPY alike, from the parsed dividends (section 1.8) and the bars
 
 ---
 
-### M. Price action (`price_action`) and candlestick patterns (`candlesticks`)
-Two further pattern libraries, both context. The rules,
-parameters (`PA_*`, `CS_*` in config.py) and what the daily-bar approximation leaves out are in
+### M. Price action (`price_action`), candlestick patterns (`candlesticks`) and classic chart patterns (`chart_patterns`)
+Three further pattern libraries, all context. The rules,
+parameters (`PA_*`, `CS_*`, `CP_*` in config.py) and what the daily-bar approximation leaves out are in
 [patterns.md](patterns.md). In short:
 - **Price action:** daily-bar versions of Al Brooks' reading: bar types (trend bar, weak bar, doji) and
   signal-bar quality, the market state (tight / broad channel or trading range against the EMA20), the
@@ -802,6 +821,22 @@ parameters (`PA_*`, `CS_*` in config.py) and what the daily-bar approximation le
   `zone_high`, `sources`); `at_level` is `null` when the key levels are unavailable. The zones are the
   horizon's key levels as of the last bar. It is a label only: the statistics stay those of the pattern
   wherever it formed, since a per-location record would need the levels as they stood on every past bar.
+- **Classic chart patterns** (`chart_patterns.py`): head and shoulders tops and bottoms, ascending, descending and
+  symmetrical triangles, and bull and bear flags. Six rules (`cp_*`), each with a line, a break, a measured
+  target and a price that voids it. What each choice rests on:
+  - **The swings are the skill's own** (`swings.zigzag`), at 1.5 and 3 ATR, so a shoulder is a swing in every other
+    module too, and a small and a large pattern are both seen. A pattern is known only from the bar that confirms
+    its last swing.
+  - **A break is a close** 0.25 ATR beyond the line, the tolerance of the trendlines. Edwards and Magee ask for a
+    decisive close (3%), which on a quiet index is several ATRs and on a volatile stock less than one; an ATR
+    share asks the same of both.
+  - **The proportions** (shoulders within a third of the height of each other and at least that far from the
+    neckline, neither side more than 3 times the other, a head that is the extreme since as many bars before the
+    pattern, a triangle that has narrowed to 75% of its base) turn "roughly symmetrical" and "converging" into
+    numbers. They were set by looking at the charts of what the rules drew, not by the returns that followed.
+  - **The target** is Murphy's measuring technique: the height, the base or the pole projected from the break.
+  - **Statistics** start at the close of the breaking bar. The patterns are rare on one stock, so the sample label
+    matters more than the figures.
 - **Statistics:** the same machinery as section 4 (`signal_stats.OutcomeCache`, `active_rows`): active
   rows with same-regime baselines, plus a `library` table of every rule at the primary horizon against
   the unconditional baseline.
@@ -974,6 +1009,7 @@ drop out.
 | Macro event times | FMP's published times, converted from UTC to New York; a date-only row (00:00 UTC) has no time and maps to that day's session | FMP may revise a time; the 12-hour cache picks it up |
 | Price-action entries | a stop at the signal bar's high (low), filled at that price or at the next open when it gaps beyond it; MAE includes the whole entry bar | daily bars: no tick offset, no intraday order of the entry bar's high and low |
 | Major trend reversal | the break of the trend is a swing with a close on the other side of the EMA20 | Brooks' trendline break is a judgement; the EMA is his own reference for the trend |
+| Classic chart patterns | fixed proportions on ZigZag swings (`CP_*`); a pattern is known only once its last swing is confirmed | a chartist judges them by eye; a rule that uses no later bar sees them later than the eye does |
 | Macro event list | tiers by event name (`MACRO_GROUPS`); releases other than FOMC dates are listed only about 6-8 weeks ahead, FOMC dates up to the request window's end (`coverage`) | FMP's impact label changes between releases of one event |
 
 ---
@@ -986,6 +1022,10 @@ drop out.
   - the nearest 3 supports and resistances as zones;
   - the up and down trendlines of the levels window (dash-dot while intact, dotted once broken, with a
     dot at each of their two points); the key-levels card lists them under the zones;
+  - the Fibonacci leg (thin dotted line) with its retracements and extensions (dashed, from the leg's start;
+    paler once reached), and their prices in the key-levels card;
+  - classic chart patterns: neckline, triangle sides or flag channel up to the break, with an arrow on the
+    breaking bar; the ones that broke more than 60 bars ago start switched off. A card below lists them;
   - earnings markers;
   - a volume-profile sidebar (POC, value area);
   - volume with RVOL, RSI(14) with 30/70 lines, and the RS line vs SPY rebased to 100 at the window start.
@@ -1034,7 +1074,7 @@ with FMP's `technical-indicators/sma` (periodLength 50 and 100, timeframe 1day) 
 - Top-level keys in this order: `ticker`, `as_of`, `data_source`, `horizon`, `snapshot`,
   `data_quality`, `market_context`, `regime`, `trend_momentum`, `relative_strength`, `mean_reversion`,
   `volume_flow`, `volatility`, `levels`, `multi_timeframe`, `event_risk`, `dividends`, `macro_events`,
-  `signals`, `price_action`, `candlesticks`, `conflicts`, `scenarios`, `risk`, `meta`.
+  `signals`, `price_action`, `candlesticks`, `chart_patterns`, `conflicts`, `scenarios`, `risk`, `meta`.
 - **Values:** floats are rounded to `METRICS_SIG_DIGITS` = 6 significant digits, dates are
   `YYYY-MM-DD`, and `null` means "not computable" (the module's `notes` say why). Percent-like values
   are fractions (0.05 = 5%).

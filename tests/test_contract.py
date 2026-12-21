@@ -1,4 +1,4 @@
-"""The ta-3.4 contract (scripts/contract.py, contracts/ta-3.4.schema.json) on a fake FMP (no network).
+"""The ta-3.5 contract (scripts/contract.py, contracts/ta-3.5.schema.json) on a fake FMP (no network).
 
 Every contract must match the schema, and its numbers must be the metrics' numbers. A small JSON Schema checker
 lives here so the tests need nothing beyond pandas, numpy and pytest.
@@ -258,6 +258,70 @@ def test_trendlines_are_the_metrics_trendlines(stock):
     h = copy.deepcopy(c["horizons"]["swing"])
     h["trendlines"] = {"up": {"price": 1.0}, "down": None}
     assert validate(h, SCHEMA["$defs"]["horizon"])
+
+
+def test_fibonacci_is_the_metrics_leg(stock):
+    """3.5: horizons.*.fibonacci, the retracements and extensions of that horizon's levels window."""
+    swing, position, c = stock
+    for name, m in (("swing", swing), ("position", position)):
+        got, f = c["horizons"][name]["fibonacci"], m["levels"]["fibonacci"]
+        assert f["available"] is True, "the fake history should have a leg in each window"
+        assert (got["direction"], got["start_date"], got["start_price"]) == (f["direction"], f["start"]["date"], f["start"]["price"])
+        assert (got["end_date"], got["end_price"], got["end_provisional"]) == \
+            (f["end"]["date"], f["end"]["price"], f["end"]["provisional"])
+        assert all(got[k] == f[k] for k in ("size_pct", "size_atr", "retraced", "max_retraced"))
+        assert got["retracements"] == f["retracements"] and got["extensions"] == f["extensions"]
+    # no leg, or an older metrics file without the reading, is null and still valid
+    for block in ({"available": False, "reason": "no leg"}, None):
+        old = [copy.deepcopy(m) for m in (swing, position)]
+        for m in old:
+            m["levels"].pop("fibonacci")
+            m["levels"].update({} if block is None else {"fibonacci": block})
+        c_old = contract.build(*old)
+        assert c_old["horizons"]["swing"]["fibonacci"] is None and validate(c_old, SCHEMA) == []
+    h = copy.deepcopy(c["horizons"]["swing"])
+    del h["fibonacci"]["retracements"][0]["zone"]
+    assert validate(h, SCHEMA["$defs"]["horizon"])
+    assert "fibonacci" in SCHEMA["$defs"]["horizon"]["required"] and "3.5 only adds fields" in SCHEMA["description"]
+
+
+def test_chart_patterns_are_the_metrics_patterns(stock):
+    """3.5: horizons.*.chart_patterns, next to signals and patterns, which stay as they were."""
+    swing, position, c = stock
+    for name, m in (("swing", swing), ("position", position)):
+        got, cp = c["horizons"][name]["chart_patterns"], m["chart_patterns"]
+        assert [(r["id"], r["break_date"], r["status"]) for r in got["recent"]] == \
+            [(r["id"], r["break_date"], r["status"]) for r in cp["recent"]]
+        assert [q["points"] for q in got["forming"]] == [q["points"] for q in cp["forming"]]
+        assert [a["id"] for a in got["active"]] == [a["id"] for a in cp["active"]]
+        assert not [r for r in c["horizons"][name]["signals"] + c["horizons"][name]["patterns"] if r["id"].startswith("cp_")]
+    # a break and a forming pattern as the module writes them
+    pt = {"label": "high", "date": "2026-08-03", "price": 110.0}
+    shape = {"kind": "triangle", "variant": "ascending", "start_date": "2026-08-03", "end_date": "2026-09-21", "bars": 34,
+             "height": 9.0, "height_atr": 4.5, "points": [pt]}
+    brk = {"id": "cp_triangle_up", "bias": 1, **shape, "break_date": "2026-10-15", "bars_ago": 1, "break_close": 111.0,
+           "break_rvol": None, "line_price": 110.1, "target": 119.1, "invalidation": 104.0, "status": "open",
+           "status_date": None, "closed_back": None}
+    side = {"id": "cp_triangle_up", "bias": 1, "line_price": 110.1, "trigger": 110.6, "trigger_distance_pct": 0.01,
+            "trigger_distance_atr": 0.5, "target": None, "invalidation": 104.0}
+    m = copy.deepcopy(swing)
+    m["chart_patterns"].update(recent=[brk], active=[{"id": "cp_triangle_up", "name": "Triangle broken upward", "bias": 1,
+                                                      "fired_date": "2026-10-15", "bars_ago": 1, "horizons": {}, "pattern": brk}],
+                               forming=[{**shape, "known_date": "2026-09-23", "bars_left": 5, "sides": [side]}])
+    out = contract._horizon(m)["chart_patterns"]
+    assert validate(out, SCHEMA["$defs"]["horizon"]["properties"]["chart_patterns"]) == []
+    assert out["recent"] == [{k: v for k, v in brk.items() if k != "bars"}]
+    assert out["forming"] == [{**{k: v for k, v in shape.items() if k != "bars"}, "bars_left": 5,
+                               "sides": [{k: v for k, v in side.items() if not k.startswith("trigger_")}]}]
+    assert (out["active"][0]["id"], out["active"][0]["confidence"]) == ("cp_triangle_up", "insufficient")
+    # without the module (an older metrics file, too few bars) the block is null, still valid
+    for block in ({"available": False, "reason": "too few bars"}, None):
+        old = [copy.deepcopy(x) for x in (swing, position)]
+        for x in old:
+            x.pop("chart_patterns")
+            x.update({} if block is None else {"chart_patterns": block})
+        c_old = contract.build(*old)
+        assert c_old["horizons"]["position"]["chart_patterns"] is None and validate(c_old, SCHEMA) == []
 
 
 def test_zones_say_when_they_are_round_number_fills(stock):

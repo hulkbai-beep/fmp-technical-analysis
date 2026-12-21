@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "ta-3.4",
-  "title": "Technical analysis contract ta-3.4",
-  "description": "The stable summary of one stock's swing and position runs that other tools read, built by scripts/contract.py. Within a major version fields are only ever added; renaming or removing one means a new major version. 1.1 adds event.last_earnings, event.days_since_last_earnings, event.last_earnings_move and the kind of each scenario target. 1.2 adds levels_note, range_95 and the volatility-band stop and target with calibrated touch rates in stops_ref; the support/resistance zones are reference only. 2.0 removes event.eps_estimated: the contract carries no fundamentals. 2.1 adds data_quality.calendar_source, the dividend and macro blocks, trend.sma100 (a context line, not part of the SMA stack) and, per horizon, ex_dividend_within_horizon, macro_within_horizon and macro_complete; trading-day counts (event.trading_days_to, data_quality.business_days_behind) now count NYSE sessions, exchange holidays excluded. 3.0 removes every score: the per-horizon bias (weighted score, label, confidence), pillars and weights_used, the pillar of each signal or pattern and context_only.scored; the contract carries no scores, ratings or bias. 3.1 adds volatility.squeeze_last_release, the last bar the squeeze switched off (its date, bars ago, direction and how many bars the squeeze had lasted). 3.2 adds, per horizon, current_zone (the zone the last close is in, which is on neither side), each zone's last_break and holds_since_break, and the price_location state inside_zone; zones may be up to 1.5 ATR wide and a break now cancels one hold in the score. 3.3 adds trend.structure and weekly.structure (the swing structure of the daily and the weekly chart: whether the last swing highs and lows are higher or lower, and the price that ends the sequence), per horizon trendlines (the up line along the swing lows and the down line along the swing highs of the levels window), and at_level / level on candlestick patterns (the key zone the pattern formed at); zone sources may now name weekly_pivot_high / weekly_pivot_low (swings of the weekly chart, candidates for both horizons) and round_number, a side short of three zones may list round-number zones (marked round_fill), and conflicts may list trend_vs_structure. 3.4 changes how price-action setups are measured and adds what a chart reader asks of them: every setup is entered on a stop beyond its signal bar on the next bar (a price-action pattern's fired_date is its signal bar; its statistics and baselines run from that entry; a setup whose next bar did not trigger is not in patterns but in context_only.lapsed_setups), each price-action pattern carries entry, signal_bar, variant, at_level / level, range_third and line, the library adds range H2 / L2, double tops and bottoms, major trend reversals and breakouts with follow-through (wedges now use the ATR ZigZag swings of the key levels), context_only adds pa_state_pending (the state now needs three bars in a row to change), climax, breakout_mode, last_breakout, last_wedge, last_double and last_mtr, and each trendline carries its channel_line. Ex-dividend dates and macro events are context. Horizon-independent blocks sit at the top, the rest under horizons.swing / horizons.position. Prices are split-adjusted closes; fractions are decimals (0.05 = 5%); null means missing, never estimated.",
+  "$id": "ta-3.5",
+  "title": "Technical analysis contract ta-3.5",
+  "description": "The stable summary of one stock's swing and position runs that other tools read, built by scripts/contract.py. Within a major version fields are only ever added; renaming or removing one means a new major version. 1.1 adds event.last_earnings, event.days_since_last_earnings, event.last_earnings_move and the kind of each scenario target. 1.2 adds levels_note, range_95 and the volatility-band stop and target with calibrated touch rates in stops_ref; the support/resistance zones are reference only. 2.0 removes event.eps_estimated: the contract carries no fundamentals. 2.1 adds data_quality.calendar_source, the dividend and macro blocks, trend.sma100 (a context line, not part of the SMA stack) and, per horizon, ex_dividend_within_horizon, macro_within_horizon and macro_complete; trading-day counts (event.trading_days_to, data_quality.business_days_behind) now count NYSE sessions, exchange holidays excluded. 3.0 removes every score: the per-horizon bias (weighted score, label, confidence), pillars and weights_used, the pillar of each signal or pattern and context_only.scored; the contract carries no scores, ratings or bias. 3.1 adds volatility.squeeze_last_release, the last bar the squeeze switched off (its date, bars ago, direction and how many bars the squeeze had lasted). 3.2 adds, per horizon, current_zone (the zone the last close is in, which is on neither side), each zone's last_break and holds_since_break, and the price_location state inside_zone; zones may be up to 1.5 ATR wide and a break now cancels one hold in the score. 3.3 adds trend.structure and weekly.structure (the swing structure of the daily and the weekly chart: whether the last swing highs and lows are higher or lower, and the price that ends the sequence), per horizon trendlines (the up line along the swing lows and the down line along the swing highs of the levels window), and at_level / level on candlestick patterns (the key zone the pattern formed at); zone sources may now name weekly_pivot_high / weekly_pivot_low (swings of the weekly chart, candidates for both horizons) and round_number, a side short of three zones may list round-number zones (marked round_fill), and conflicts may list trend_vs_structure. 3.4 changes how price-action setups are measured and adds what a chart reader asks of them: every setup is entered on a stop beyond its signal bar on the next bar (a price-action pattern's fired_date is its signal bar; its statistics and baselines run from that entry; a setup whose next bar did not trigger is not in patterns but in context_only.lapsed_setups), each price-action pattern carries entry, signal_bar, variant, at_level / level, range_third and line, the library adds range H2 / L2, double tops and bottoms, major trend reversals and breakouts with follow-through (wedges now use the ATR ZigZag swings of the key levels), context_only adds pa_state_pending (the state now needs three bars in a row to change), climax, breakout_mode, last_breakout, last_wedge, last_double and last_mtr, and each trendline carries its channel_line. 3.5 only adds fields and changes no reading: per horizon fibonacci (the retracements and extensions of the levels window's main leg) and chart_patterns (head and shoulders, triangles and flags: those forming, the recent breaks and what came of them, the statistics of the fresh ones). Ex-dividend dates and macro events are context. Horizon-independent blocks sit at the top, the rest under horizons.swing / horizons.position. Prices are split-adjusted closes; fractions are decimals (0.05 = 5%); null means missing, never estimated.",
   "type": "object",
   "additionalProperties": false,
   "required": ["contract", "config_hash", "ticker", "generated_at", "as_of", "as_of_basis", "data_source", "last_close",
@@ -10,7 +10,7 @@
                "extension", "trend", "regime", "rs", "flow", "weekly", "context_only", "horizons", "skipped",
                "modules_unavailable", "restricted", "warnings", "errors", "disclaimer"],
   "properties": {
-    "contract": {"const": "ta-3.4"},
+    "contract": {"const": "ta-3.5"},
     "config_hash": {"type": "string", "description": "hash of both runs' meta.config_snapshot"},
     "ticker": {"type": "string"},
     "generated_at": {"type": "string"},
@@ -459,12 +459,86 @@
                                         "close_side": {"enum": ["inside", "beyond"]}}}
       }
     },
+    "fib_level": {
+      "type": "object", "additionalProperties": false,
+      "required": ["ratio", "price", "distance_pct", "distance_atr", "zone"],
+      "properties": {
+        "ratio": {"$ref": "#/$defs/num", "description": "a retracement: the share of the leg given back from its end; an extension: the multiple of the leg measured from its start"},
+        "price": {"$ref": "#/$defs/num"},
+        "distance_pct": {"$ref": "#/$defs/num", "description": "price / close - 1"}, "distance_atr": {"$ref": "#/$defs/num"},
+        "zone": {"$ref": "#/$defs/str", "description": "the key zone the price falls in (within 0.1 ATR): S1 = supports[0], R1 = resistances[0] and so on, Z = current_zone; null when in none"},
+        "reached": {"type": "boolean", "description": "retracements only: price traded there after the leg's end"}
+      }
+    },
+    "fibonacci": {
+      "type": ["object", "null"], "additionalProperties": false,
+      "description": "3.5: Fibonacci prices of the main leg of the levels window: up into the window's high from the lowest confirmed swing low before it, or down into its low from the highest confirmed swing high before it; once price has moved back more than 78.6% of the leg, that move back is the leg. Reported next to the zones and never mixed into them; reference only. null when the window has no such leg of 3 ATR or the key levels are unavailable",
+      "required": ["direction", "start_date", "start_price", "end_date", "end_price", "end_provisional", "size_pct", "size_atr",
+                   "retraced", "max_retraced", "retracements", "extensions"],
+      "properties": {
+        "direction": {"enum": ["up", "down"]},
+        "start_date": {"$ref": "#/$defs/str"}, "start_price": {"$ref": "#/$defs/num"},
+        "end_date": {"$ref": "#/$defs/str"}, "end_price": {"$ref": "#/$defs/num"},
+        "end_provisional": {"type": "boolean", "description": "the end is not a confirmed swing yet: a new extreme moves it and every price below"},
+        "size_pct": {"$ref": "#/$defs/num", "description": "end / start - 1"}, "size_atr": {"$ref": "#/$defs/num"},
+        "retraced": {"$ref": "#/$defs/num", "description": "share of the leg given back at the last close; negative beyond the leg's end"},
+        "max_retraced": {"$ref": "#/$defs/num", "description": "the most given back since the leg's end"},
+        "retracements": {"type": "array", "items": {"$ref": "#/$defs/fib_level"}, "description": "0.382, 0.5, 0.618, 0.786"},
+        "extensions": {"type": "array", "items": {"$ref": "#/$defs/fib_level"}, "description": "1.272, 1.618"}
+      }
+    },
+    "pattern_points": {
+      "type": "array", "description": "the swings that make the pattern (a flag: its pole), oldest first",
+      "items": {"type": "object", "additionalProperties": false, "required": ["label", "date", "price"],
+                "properties": {"label": {"enum": ["left_shoulder", "neck_1", "head", "neck_2", "right_shoulder", "high", "low", "pole_start", "pole_end"]},
+                               "date": {"$ref": "#/$defs/str"}, "price": {"$ref": "#/$defs/num"}}}
+    },
+    "pattern_kind": {"enum": ["hs_top", "hs_bottom", "triangle", "bull_flag", "bear_flag"]},
+    "pattern_variant": {"enum": ["ascending", "descending", "symmetrical", null], "description": "triangles only"},
+    "pattern_forming": {
+      "type": "object", "additionalProperties": false,
+      "required": ["kind", "variant", "start_date", "end_date", "height", "height_atr", "points", "bars_left", "sides"],
+      "properties": {
+        "kind": {"$ref": "#/$defs/pattern_kind"}, "variant": {"$ref": "#/$defs/pattern_variant"},
+        "start_date": {"$ref": "#/$defs/str"}, "end_date": {"$ref": "#/$defs/str"},
+        "height": {"$ref": "#/$defs/num", "description": "head to neckline, the triangle's base, or the flag's pole; in price"},
+        "height_atr": {"$ref": "#/$defs/num"}, "points": {"$ref": "#/$defs/pattern_points"},
+        "bars_left": {"type": "integer", "description": "bars it can still break on before it lapses"},
+        "sides": {"type": "array", "minItems": 1, "maxItems": 2, "description": "one entry per side it can break to (a triangle has two)",
+                  "items": {"type": "object", "additionalProperties": false,
+                            "required": ["id", "bias", "line_price", "trigger", "target", "invalidation"],
+                            "properties": {"id": {"$ref": "#/$defs/str"}, "bias": {"$ref": "#/$defs/sign"},
+                                           "line_price": {"$ref": "#/$defs/num", "description": "the line at the last bar"},
+                                           "trigger": {"$ref": "#/$defs/num", "description": "a close beyond this price on the next bar breaks the pattern (the line plus 0.25 ATR)"},
+                                           "target": {"$ref": "#/$defs/num", "description": "the measured target if it breaks there: the line plus the height; null when that is below zero"},
+                                           "invalidation": {"$ref": "#/$defs/num"}}}}
+      }
+    },
+    "pattern_break": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "bias", "kind", "variant", "start_date", "end_date", "height", "height_atr", "points", "break_date", "bars_ago",
+                   "break_close", "break_rvol", "line_price", "target", "invalidation", "status", "status_date", "closed_back"],
+      "properties": {
+        "id": {"$ref": "#/$defs/str"}, "bias": {"$ref": "#/$defs/sign"},
+        "kind": {"$ref": "#/$defs/pattern_kind"}, "variant": {"$ref": "#/$defs/pattern_variant"},
+        "start_date": {"$ref": "#/$defs/str"}, "end_date": {"$ref": "#/$defs/str"},
+        "height": {"$ref": "#/$defs/num"}, "height_atr": {"$ref": "#/$defs/num"}, "points": {"$ref": "#/$defs/pattern_points"},
+        "break_date": {"$ref": "#/$defs/str", "description": "the bar whose close broke the line"}, "bars_ago": {"type": "integer"},
+        "break_close": {"$ref": "#/$defs/num"}, "break_rvol": {"$ref": "#/$defs/num", "description": "that bar's volume against its 50-day average"},
+        "line_price": {"$ref": "#/$defs/num", "description": "the line's price at the break"},
+        "target": {"$ref": "#/$defs/num", "description": "line_price plus the height: the textbook measure, not a forecast; null when that is below zero"},
+        "invalidation": {"$ref": "#/$defs/num", "description": "a close beyond it means the break failed"},
+        "status": {"enum": ["open", "target_reached", "failed"], "description": "whichever came first after the break"},
+        "status_date": {"$ref": "#/$defs/str", "description": "null while open"},
+        "closed_back": {"$ref": "#/$defs/str", "description": "the first close back through line_price by more than 0.25 ATR; null when there was none"}
+      }
+    },
     "horizon": {
       "type": "object", "additionalProperties": false,
       "required": ["horizon_days", "stat_horizons", "conflicts", "price_location", "current_zone",
-                   "supports", "resistances", "levels_window", "trendlines", "levels_note", "bull", "bear", "range_1sd", "range_95", "stops_ref",
-                   "earnings_within_horizon", "ex_dividend_within_horizon", "macro_within_horizon", "macro_complete",
-                   "signals", "patterns"],
+                   "supports", "resistances", "levels_window", "trendlines", "fibonacci", "levels_note", "bull", "bear",
+                   "range_1sd", "range_95", "stops_ref", "earnings_within_horizon", "ex_dividend_within_horizon",
+                   "macro_within_horizon", "macro_complete", "signals", "patterns", "chart_patterns"],
       "properties": {
         "horizon_days": {"type": ["integer", "null"], "description": "primary statistics horizon in trading days"},
         "stat_horizons": {"type": ["array", "null"], "items": {"type": "integer"}},
@@ -484,6 +558,7 @@
                        "description": "3.3: sloping support and resistance of the levels window, reported next to the zones and never mixed into them; reference only, like the zones. null when the key levels are unavailable",
                        "properties": {"up": {"$ref": "#/$defs/trendline", "description": "along the swing lows: from the window's lowest swing low through the later swing low that keeps every later swing low on or above the line"},
                                       "down": {"$ref": "#/$defs/trendline", "description": "the mirror along the swing highs"}}},
+        "fibonacci": {"$ref": "#/$defs/fibonacci"},
         "levels_note": {"$ref": "#/$defs/str", "description": "the key levels' reference-only note (levels.evidence.note)"},
         "bull": {"$ref": "#/$defs/scenario"},
         "bear": {"$ref": "#/$defs/scenario"},
@@ -507,7 +582,12 @@
                                  "description": "tier 1-2 macro events at most horizon_days NYSE sessions away, each with its date, New York time and timing; null when the economic calendar is unavailable (restricted, failed or without US rows)"},
         "macro_complete": {"type": ["boolean", "null"], "description": "whether FMP's listing reaches the horizon's end (macro.listed_through and the request window); false: events late in the horizon may be missing; null when the economic calendar is unavailable"},
         "signals": {"type": "array", "items": {"$ref": "#/$defs/evidence"}},
-        "patterns": {"type": "array", "items": {"$ref": "#/$defs/evidence"}, "description": "price-action setups and candlestick patterns with their statistics"}
+        "patterns": {"type": "array", "items": {"$ref": "#/$defs/evidence"}, "description": "price-action setups and candlestick patterns with their statistics"},
+        "chart_patterns": {"type": ["object", "null"], "additionalProperties": false, "required": ["forming", "recent", "active"],
+                           "description": "3.5: classic chart patterns on daily bars (head and shoulders, triangles, flags), found by fixed rules. The patterns are the same for both horizons, the statistics are not. Reference only: they enter no zone, conflict, scenario or stop. null when the module is unavailable",
+                           "properties": {"forming": {"type": "array", "items": {"$ref": "#/$defs/pattern_forming"}, "description": "waiting for their break at the last bar"},
+                                          "recent": {"type": "array", "items": {"$ref": "#/$defs/pattern_break"}, "description": "breaks of the last 60 bars, latest first"},
+                                          "active": {"type": "array", "items": {"$ref": "#/$defs/evidence"}, "description": "breaks of the last bars with their statistics, entry at the close of the breaking bar; rare patterns are labelled insufficient"}}}
       }
     }
   }

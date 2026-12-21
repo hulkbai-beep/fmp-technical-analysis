@@ -1,19 +1,21 @@
-# Price action (chart 2) and candlestick patterns (chart 3)
+# Classic chart patterns (chart 1), price action (chart 2) and candlestick patterns (chart 3)
 
-Two pattern libraries sit next to the indicator signals of `references/signals.md`:
+Three pattern libraries sit next to the indicator signals of `references/signals.md`:
 
+- `scripts/chart_patterns.py`: head and shoulders, triangles and flags (metrics.json `chart_patterns`,
+  chart 1);
 - `scripts/price_action.py`: daily-bar approximations of Al Brooks' price-action reading
   (metrics.json `price_action`, chart 2);
 - `scripts/candlesticks.py`: classic candlestick patterns (metrics.json `candlesticks`, chart 3).
 
-Both follow the same rules as the signal library: every rule is fixed in advance and applied to every
+All follow the same rules as the signal library: every rule is fixed in advance and applied to every
 ticker, evaluated at the close of bar t with bars <= t only (`tests/test_lookahead.py`), and measured
 with the forward-return statistics of `references/signals.md` (de-clustering, same-regime and
-unconditional baselines, edge, confidence labels, `current_side` regime filter). Candlestick patterns
-are measured from the close of their last bar, price-action setups from a stop entry beyond their
-signal bar (see "Entry" below). They are context, and the report quotes only the statistics measured
-here.
-All parameters live in `scripts/config.py` (`PA_*`, `CS_*`) and are recorded in
+unconditional baselines, edge, confidence labels, `current_side` regime filter). Classic chart patterns
+are measured from the close that broke their line, candlestick patterns from the close of their last bar,
+price-action setups from a stop entry beyond their signal bar (see "Entry" below). They are context, and
+the report quotes only the statistics measured here.
+All parameters live in `scripts/config.py` (`CP_*`, `PA_*`, `CS_*`) and are recorded in
 `meta.config_snapshot`.
 
 ## What this is not
@@ -27,6 +29,50 @@ daily bars, so:
   rules miss, or the reverse;
 - his stated probabilities ("most trading-range breakouts fail", "60% for a second entry") are rules
   of thumb from his books. They are never reported; only this stock's own measured statistics are.
+
+## Chart 1: classic chart patterns
+
+Head and shoulders, triangles and flags after Edwards and Magee (*Technical Analysis of Stock Trends*) and
+Murphy (*Technical Analysis of the Financial Markets*, ch. 5 and 6). A chartist judges them by eye; here each
+is a fixed rule on the daily bars, so another reader may see a pattern the rules miss, or the reverse.
+Double tops and bottoms, wedges, trading ranges and their breakouts are price-action setups below.
+
+| id | Name | Bias | Rule (as coded) |
+|----|------|------|-----------------|
+| `cp_hs_top` | Head and shoulders top | -1 | `five alternating swings (1.5 or 3 x ATR14 ZigZag) over 20-126 bars: shoulder, trough, head, trough, shoulder; the head is the highest high since as many bars before the pattern as it took and at least 0.5 x ATR14 beyond both shoulders; the height (head to neckline) is at least 3 x ATR14; the shoulders, and the two troughs, are within 33% of the height of each other, and each shoulder stands at least that far from the neckline; neither side takes more than 3 x the bars of the other; the move into the pattern started beyond the neckline. It triggers on a close 0.25 x ATR14 below the neckline through the two troughs` |
+| `cp_hs_bottom` | Head and shoulders bottom | +1 | `five alternating swings (1.5 or 3 x ATR14 ZigZag) over 20-126 bars: shoulder, peak, head, peak, shoulder; the head is the lowest low since as many bars before the pattern as it took and at least 0.5 x ATR14 beyond both shoulders; the height (head to neckline) is at least 3 x ATR14; the shoulders, and the two peaks, are within 33% of the height of each other, and each shoulder stands at least that far from the neckline; neither side takes more than 3 x the bars of the other; the move into the pattern started beyond the neckline. It triggers on a close 0.25 x ATR14 above the neckline through the two peaks` |
+| `cp_triangle_up` | Triangle broken upward | +1 | `two swing highs and two swing lows in turn (1.5 or 3 x ATR14 ZigZag) over 20-126 bars whose lines converge: flat highs and rising lows (ascending), falling highs and flat lows (descending) or falling highs and rising lows (symmetrical), flat = within 0.5 x ATR14; no close has left the lines by the time the last swing is confirmed; the base (the width at the second swing) is at least 3 x ATR14, the width at the last swing at most 75% of it, and the second leg gives back at least 50% of the first. It triggers on a close 0.25 x ATR14 above the upper line, before the lines meet` |
+| `cp_triangle_down` | Triangle broken downward | -1 | `two swing highs and two swing lows in turn (1.5 or 3 x ATR14 ZigZag) over 20-126 bars whose lines converge: flat highs and rising lows (ascending), falling highs and flat lows (descending) or falling highs and rising lows (symmetrical), flat = within 0.5 x ATR14; no close has left the lines by the time the last swing is confirmed; the base (the width at the second swing) is at least 3 x ATR14, the width at the last swing at most 75% of it, and the second leg gives back at least 50% of the first. It triggers on a close 0.25 x ATR14 below the lower line, before the lines meet` |
+| `cp_bull_flag` | Bull flag | +1 | `a pole of at least 4 x ATR14 within 10 bars to a new high, then 5-15 bars in a small channel that is flat or slopes against the pole and gives back at most 50% of it. It triggers on a close 0.25 x ATR14 beyond the channel in the pole's direction` |
+| `cp_bear_flag` | Bear flag | -1 | `a pole of at least 4 x ATR14 within 10 bars to a new low, then 5-15 bars in a small channel that is flat or slopes against the pole and gives back at most 50% of it. It triggers on a close 0.25 x ATR14 beyond the channel in the pole's direction` |
+
+- **Swings.** Head and shoulders and triangles are built from the ATR ZigZag swings every module uses, at
+  two sizes: 1.5 x ATR14 (patterns of some weeks) and 3 x ATR14 (patterns of some months). The same swings
+  found at both sizes are one pattern. A swing counts from its confirming bar on, so a pattern is known some
+  bars after its last swing. Swings made before a triangle broke or lapsed belong to it and start no new one,
+  and the last four swings of a head and shoulders are not reported as a triangle as well.
+- **Break.** Only a close breaks a line, by more than 0.25 x ATR14 (`CP_BREAK_ATR`, the tolerance of the
+  trendlines), and `break_date` is that bar. The classic texts also want volume on the break:
+  `break_rvol` gives that bar's volume against its 50-day average, and no rule depends on it.
+- **Target.** The height projected from the line's price at the break (`target`): head to neckline, the
+  triangle's base, the flag's pole ("flags fly at half-mast"). It is the textbook measure, not a forecast,
+  and is left out when it would be below zero.
+- **Invalidation.** The right shoulder; the triangle's last swing on the other side; the flag's far extreme.
+- **Status** of a break (`recent`, the last 60 bars): `target_reached` once a bar trades at the target, `failed`
+  once a close passes the invalidation, whichever comes first, else `open`. `closed_back` is the first close
+  back through the line's price at the break by more than 0.25 x ATR14; a pullback to a broken neckline is
+  part of the classic picture and is not a failure.
+- **Forming** patterns (`forming`) wait for their break at the last bar. `sides` has one entry per side they
+  can break to (two for a triangle) with the `trigger`, the close that would break the pattern on the next bar.
+  A pattern lapses when it has waited as long as it took to form (a flag: 15 bars), a head and shoulders also
+  when a close passes its right shoulder, a triangle when its lines meet, a flag when it gives back more than
+  half of its pole.
+- **Rare.** On one stock a head and shoulders breaks less than once a year and a flag about once a year, so most
+  samples are small: below 15 cases they are labelled `insufficient` and are no evidence either way.
+- **On the chart:** the swings (a flag: its pole) as a thin dotted line; the neckline, the triangle's sides or
+  the flag's channel solid, up to the break, where an arrow points the way it broke; patterns that reached
+  their target or failed are paler. Patterns that broke more than 60 bars ago have their own switch, which starts
+  off. The card below the chart lists the forming patterns, the recent breaks and every pattern's record.
 
 ## Chart 2: price action
 
@@ -208,5 +254,7 @@ with their statistics, and every pattern's record at the primary horizon.
   `library` row adds `triggered_total`.
 - `candlesticks` carries `recent` (the 5 most recent patterns), `last_doji` and, on each `active` row,
   `at_level` and `level` (see above).
+- `chart_patterns` carries `forming`, `recent` (the breaks of the last 60 bars with what came of them) and the
+  `forming_rule`, `target_rule` and `status_rule`; each `active` row adds `pattern`, its entry in `recent`.
 - Classic candlestick patterns usually show little edge on daily US stocks. A near-zero or wrong-signed
   edge is a result to report as such, not a reason to drop or retune a rule.

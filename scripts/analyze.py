@@ -9,7 +9,7 @@ metrics.json (every computed number) and a self-contained chart.html.
               position (weekly emphasis, 20/60-day stats, ~2-year levels)
   --out       output folder (default ./ta-output/<TICKER>_<as_of>/)
   --refresh   ignore the local cache and fetch everything again
-  --contract  also write the ta-3.4 contract (both horizons; the other one runs from the cache;
+  --contract  also write the ta-3.5 contract (both horizons; the other one runs from the cache;
               see contract.py)
 
 The NYSE calendar from fetch.py runs through every module that counts trading days. The
@@ -39,6 +39,7 @@ import numpy as np
 import pandas as pd
 
 import chart
+import chart_patterns as CP
 import config as C
 import contract
 import dividends as D
@@ -72,6 +73,7 @@ BUILDERS = (
     ("signals", SS.build_signal_stats),
     ("price_action", PA.build_price_action),
     ("candlesticks", CS.build_candlesticks),
+    ("chart_patterns", CP.build_chart_patterns),
 )
 MODULE_KEYS = tuple(name for name, _ in BUILDERS) + ("conflicts", "scenarios", "risk")
 TOP_KEYS = ("ticker", "as_of", "data_source", "horizon", "snapshot", "data_quality",
@@ -187,6 +189,8 @@ def config_snapshot(horizon: str) -> dict:
                    "round_steps": [list(x) for x in C.ROUND_STEPS] + [[None, C.ROUND_STEP_TOP]],
                    "round_min_step_atr": C.ROUND_MIN_STEP_ATR, "trendline_tol_atr": C.TRENDLINE_TOL_ATR,
                    "trendline_min_bars": C.TRENDLINE_MIN_BARS, "trendline_min_slope_atr": C.TRENDLINE_MIN_SLOPE_ATR},
+        "fibonacci": {"retracements": list(C.FIB_RETRACEMENTS), "extensions": list(C.FIB_EXTENSIONS),
+                      "min_leg_atr": C.FIB_MIN_LEG_ATR},
         "structure": {"lookback": C.STRUCTURE_LOOKBACK, "equal_atr": C.STRUCTURE_EQUAL_ATR,
                       "swings_listed": C.STRUCTURE_SWINGS},
         "signals": {"active_bars": C.SIGNAL_ACTIVE_BARS, "params": dict(C.SIGNAL_PARAMS),
@@ -194,6 +198,7 @@ def config_snapshot(horizon: str) -> dict:
                     "edge_min": C.SIGNAL_EDGE_MIN, "hit_edge_min": C.SIGNAL_HIT_EDGE_MIN},
         "price_action": {k[3:].lower(): getattr(C, k) for k in dir(C) if k.startswith("PA_")},
         "candlesticks": {k[3:].lower(): getattr(C, k) for k in dir(C) if k.startswith("CS_")},
+        "chart_patterns": {k[3:].lower(): getattr(C, k) for k in dir(C) if k.startswith("CP_")},
         "risk": {"trigger_rvol": C.TRIGGER_RVOL, "stop_atr_mult": C.STOP_ATR_MULT,
                  "structure_stop_buffer_atr": C.STRUCTURE_STOP_BUFFER_ATR, "account_size": C.ACCOUNT_SIZE,
                  "risk_per_trade": C.RISK_PER_TRADE, "vol_band_k95": C.VOL_BAND_K95, "vol_stop_k": C.VOL_STOP_K,

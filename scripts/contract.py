@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """
-The ta-3.4 contract: a small, versioned summary of one stock's swing and position runs for other tools.
+The ta-3.5 contract: a small, versioned summary of one stock's swing and position runs for other tools.
 
 metrics.json is internal and may change between versions. The contract is the public interface: within a major
 version fields are only ever added, and renaming or removing one means a new major version (ta-4.0). It selects and
-normalises facts and judges nothing (no "buy", no target of its own). contracts/ta-3.4.schema.json describes every
+normalises facts and judges nothing (no "buy", no target of its own). contracts/ta-3.5.schema.json describes every
 field; tests/test_contract.py checks both.
 
 Blocks that do not depend on the horizon (data quality, market, event, dividend, macro, volatility, extension,
@@ -29,7 +29,7 @@ from pathlib import Path
 import config as C
 import scenarios as SC
 
-CONTRACT = "ta-3.4"   # 1.1 adds event.last_earnings*, targets' kind; 1.2 levels_note, range_95, vol stops;
+CONTRACT = "ta-3.5"   # 1.1 adds event.last_earnings*, targets' kind; 1.2 levels_note, range_95, vol stops;
 #                       2.0 removes event.eps_estimated (no fundamentals); 2.x only add fields:
 #                       2.1 data_quality.calendar_source, dividend, macro, horizons.*.ex_dividend_within_horizon /
 #                       macro_within_horizon / macro_complete (session counts exclude NYSE holidays),
@@ -46,7 +46,8 @@ CONTRACT = "ta-3.4"   # 1.1 adds event.last_earnings*, targets' kind; 1.2 levels
 #                       from the entry beyond that bar, untriggered setups are not listed: context_only.lapsed_setups),
 #                       entry / signal_bar / variant / at_level / level / range_third / line on price-action
 #                       patterns, context_only.pa_state_pending, climax, breakout_mode, last_breakout, last_wedge,
-#                       last_double, last_mtr, and channel_line on each trendline
+#                       last_double, last_mtr, and channel_line on each trendline;
+#                       3.5 horizons.*.fibonacci and horizons.*.chart_patterns (no existing field changes)
 HORIZONS = ("swing", "position")
 MACRO_EVENT_KEYS = ("id", "label", "tier", "date", "time_ny", "timing", "session", "trading_days_to")
 MACRO_BRIEF_KEYS = ("id", "label", "tier", "date", "time_ny", "timing", "trading_days_to")
@@ -354,6 +355,37 @@ def _trendline(t, channel=None):
                 "close_side": cl.get("close_side")}}
 
 
+def _fibonacci(f):
+    """3.5: the Fibonacci prices of the levels window's main leg (levels.fibonacci), or None without such a leg."""
+    if not isinstance(f, dict) or not f.get("available"):
+        return None
+    a, b = f.get("start") or {}, f.get("end") or {}
+    level = lambda x, keys: {**{k: _num(x.get(k)) for k in ("ratio", "price", "distance_pct", "distance_atr")}, **_pick(x, keys)}  # noqa: E731
+    return {"direction": f.get("direction"), "start_date": a.get("date"), "start_price": _num(a.get("price")),
+            "end_date": b.get("date"), "end_price": _num(b.get("price")), "end_provisional": b.get("provisional"),
+            **{k: _num(f.get(k)) for k in ("size_pct", "size_atr", "retraced", "max_retraced")},
+            "retracements": [level(x, ("zone", "reached")) for x in f.get("retracements") or []],
+            "extensions": [level(x, ("zone",)) for x in f.get("extensions") or []]}
+
+
+def _chart_patterns(cp, primary):
+    """3.5: the classic chart patterns: those forming, the recent breaks with what came of them, and the statistics
+    of the breaks inside the active window."""
+    if not isinstance(cp, dict) or not cp.get("available"):
+        return None
+    nums = lambda x, keys: {k: _num(x.get(k)) for k in keys}  # noqa: E731
+    shape = lambda q: {**_pick(q, ("kind", "variant", "start_date", "end_date")), **nums(q, ("height", "height_atr")),  # noqa: E731
+                       "points": [{**_pick(p, ("label", "date")), "price": _num(p.get("price"))} for p in q.get("points") or []]}
+    return {
+        "forming": [{**shape(q), "bars_left": q.get("bars_left"),
+                     "sides": [{**_pick(s, ("id", "bias")), **nums(s, ("line_price", "trigger", "target", "invalidation"))}
+                               for s in q.get("sides") or []]} for q in cp.get("forming") or []],
+        "recent": [{**_pick(q, ("id", "bias")), **shape(q), **_pick(q, ("break_date", "bars_ago")),
+                    **nums(q, ("break_close", "break_rvol", "line_price", "target", "invalidation")),
+                    **_pick(q, ("status", "status_date", "closed_back"))} for q in cp.get("recent") or []],
+        "active": _evidence(cp.get("active"), primary)}
+
+
 def _scenario(s):
     if not isinstance(s, dict) or not s.get("trigger"):
         return None
@@ -446,6 +478,7 @@ def _horizon(m):
         "trendlines": None if not lv or not isinstance(lv.get("trendlines"), dict) else {
             "up": _trendline(lv["trendlines"].get("up"), _get(pa, "trend_channels", "up")),
             "down": _trendline(lv["trendlines"].get("down"), _get(pa, "trend_channels", "down"))},
+        "fibonacci": _fibonacci(_get(lv, "fibonacci")),
         "levels_note": _get(lv, "evidence", "note"),
         "bull": _scenario(_get(sn, "bull")),
         "bear": _scenario(_get(sn, "bear")),
@@ -465,6 +498,7 @@ def _horizon(m):
         "macro_complete": None if not me else _get(me, "coverage", "complete"),
         "signals": _evidence(sig.get("active"), primary),
         "patterns": _evidence(pa.get("active"), primary, "price_action") + _evidence(cs.get("active"), primary, "candlesticks"),
+        "chart_patterns": _chart_patterns(m.get("chart_patterns"), primary),
     }
 
 

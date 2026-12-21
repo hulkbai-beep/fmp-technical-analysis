@@ -19,7 +19,7 @@ from fakes import (ADJ, DIVIDENDS, ECON, FULL, HOLIDAYS, MACRO_EVENTS, NEXT_EX_D
 TOP_KEYS = ["ticker", "as_of", "data_source", "horizon", "snapshot", "data_quality", "market_context",
             "regime", "trend_momentum", "relative_strength", "mean_reversion", "volume_flow", "volatility",
             "levels", "multi_timeframe", "event_risk", "dividends", "macro_events", "signals", "price_action",
-            "candlesticks", "conflicts", "scenarios", "risk", "meta"]
+            "candlesticks", "chart_patterns", "conflicts", "scenarios", "risk", "meta"]
 MODULES = TOP_KEYS[6:-1]
 META_KEYS = {"network_calls", "cache_hits", "restricted", "errors", "skipped", "notes", "connection",
              "config_snapshot"}
@@ -174,6 +174,40 @@ def test_swing_structure_trendlines_and_pattern_places_in_a_full_run():
     assert pos["trend_momentum"]["structure"] == tm["structure"]
     assert pos["multi_timeframe"]["weekly"]["structure"] == weekly["structure"]
     assert pos["levels"]["weekly_pivots"]["highs"] == lv["weekly_pivots"]["highs"]
+
+
+def test_fibonacci_and_classic_patterns_in_a_full_run():
+    m, chart_data = run(stock_market())
+    fb, cp = m["levels"]["fibonacci"], m["chart_patterns"]
+    assert fb["available"] is True and len(fb["retracements"]) == 4 and fb["rule"]
+    assert cp["forming_rule"] and cp["target_rule"] and cp["status_rule"] and cp["caveats"]
+    assert [r["id"] for r in cp["library"]] == analyze.CP.SIGNAL_IDS and (cp["primary_horizon"], cp["stat_horizons"]) == (10, [5, 10, 20])
+    assert all(r["n"] > 0 for r in cp["library"]), "30 years of history should hold every pattern"
+    for a in cp["active"]:
+        assert set(a["horizons"]) == {"5", "10", "20"} and a["pattern"] in cp["recent"]
+    cfg = m["meta"]["config_snapshot"]
+    assert cfg["fibonacci"] == {"retracements": [0.382, 0.5, 0.618, 0.786], "extensions": [1.272, 1.618], "min_leg_atr": 3.0}
+    assert cfg["chart_patterns"]["pole_atr"] == C.CP_POLE_ATR and cfg["chart_patterns"]["swing_atrs"] == list(C.CP_SWING_ATRS)
+    assert chart_data["levels"]["fibonacci"]["direction"] == fb["direction"]
+    assert chart_data["chart_patterns"]["available"] is True
+    # the patterns do not depend on the horizon; their statistics and the Fibonacci window do
+    pos, _ = run(stock_market(), horizon="position")
+    assert (pos["chart_patterns"]["recent"], pos["chart_patterns"]["forming"]) == (cp["recent"], cp["forming"])
+    assert pos["chart_patterns"]["primary_horizon"] == 60
+
+
+def test_fibonacci_and_classic_patterns_never_change_another_reading(monkeypatch):
+    base, _ = run(stock_market())
+    monkeypatch.setattr(analyze.CP, "build_chart_patterns", lambda ctx: {"available": False, "reason": "off"})
+    monkeypatch.setattr(analyze, "BUILDERS", tuple((n, analyze.CP.build_chart_patterns if n == "chart_patterns" else f)
+                                                   for n, f in analyze.BUILDERS))
+    monkeypatch.setattr(analyze.CP.SW, "fibonacci", lambda *a, **k: {"available": False, "reason": "off"})
+    off, _ = analyze.run_analysis("ACME", client=stock_market(), now=NOW)
+    for k in MODULES:
+        if k == "chart_patterns":
+            continue
+        a, b = ({x: y for x, y in m[k].items() if x != "fibonacci"} for m in (base, off))
+        assert a == b, k
 
 
 def test_a_failing_pattern_place_is_reported_and_the_patterns_stay(monkeypatch):

@@ -473,6 +473,31 @@ def test_build_levels_adds_weekly_pivots_round_numbers_and_trendlines():
         assert "round-number" in out["selection"]["rule"]
 
 
+def test_build_levels_reports_fibonacci_next_to_the_zones(monkeypatch):
+    bars = synthetic_bars()
+    for horizon in ("swing", "position"):
+        ctx = make_ctx(bars, horizon)
+        out = L.build_levels(ctx)
+        fb = out["fibonacci"]
+        assert fb["available"] is True
+        window = bars.iloc[-out["lookback_bars"]:]
+        assert max(fb["start"]["price"], fb["end"]["price"]) <= window["high"].max()
+        assert min(fb["start"]["price"], fb["end"]["price"]) >= window["low"].min()
+        # a price that falls in a zone names it by its label
+        zones = {f"S{i}": z for i, z in enumerate(out["supports"], 1)} | {f"R{i}": z for i, z in enumerate(out["resistances"], 1)}
+        zones |= {"Z": out["current_zone"]} if out["current_zone"] else {}
+        tol = C.TEST_TOL_ATR * out["atr"]
+        for x in fb["retracements"] + fb["extensions"]:
+            hit = [k for k, z in zones.items() if z["zone_low"] - tol <= x["price"] <= z["zone_high"] + tol]
+            assert (x["zone"] in hit) if hit else x["zone"] is None
+        # a reading only: no candidate comes from it and nothing else changes without it
+        assert not [c for c in out["candidates"] if "fib" in c["source"]]
+        monkeypatch.setattr(L.SW, "fibonacci", lambda *a, **k: None)
+        without = L.build_levels(ctx)
+        monkeypatch.undo()
+        assert {k: v for k, v in without.items() if k != "fibonacci"} == {k: v for k, v in out.items() if k != "fibonacci"}
+
+
 def test_build_levels_without_enough_weeks_says_so_and_goes_on():
     bars = synthetic_bars(n=60)
     out = L.build_levels(make_ctx(bars))
@@ -725,6 +750,7 @@ def test_build_levels_ignores_bars_after_as_of():
     ref = L.build_levels(make_ctx(bars.loc[:cut]))
     assert out["window_end"] == ref["window_end"] == ctx["as_of"]
     assert out["supports"] == ref["supports"] and out["resistances"] == ref["resistances"]
+    assert out["fibonacci"] == ref["fibonacci"]
 
 
 # ---------------------------------------------------------------------------- ex-dividend gaps

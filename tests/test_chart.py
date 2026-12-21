@@ -321,6 +321,52 @@ def test_trendlines_swing_structure_and_pattern_places_reach_the_chart():
     assert all("at_level" in r for r in d["signals"]["active"])              # one table shape; None off candlesticks
 
 
+def test_fibonacci_and_classic_patterns_reach_the_chart():
+    import chart_patterns
+    import levels
+    _, plain = _data()                                                      # modules without them: the chart still builds
+    assert plain["levels"]["fibonacci"] is None and plain["chart_patterns"]["available"] is False
+
+    ctx = _ctx(n=900)                                                       # two breaks in its last 60 bars
+    m = {**_modules(ctx), "levels": levels.build_levels(ctx), "chart_patterns": chart_patterns.build_chart_patterns(ctx)}
+    d = chart.build_chart_data(ctx, m)
+    json.dumps(d, allow_nan=False)
+    fb, got = m["levels"]["fibonacci"], d["levels"]["fibonacci"]
+    assert fb["available"] and got["direction"] == fb["direction"]
+    for k in ("start", "end"):
+        assert got[k]["date"] == fb[k]["date"] and got[k]["price"] == pytest.approx(fb[k]["price"], abs=1e-4)
+    assert [x["ratio"] for x in got["retracements"] + got["extensions"]] == [*C.FIB_RETRACEMENTS, *C.FIB_EXTENSIONS]
+
+    cp, block = m["chart_patterns"], d["chart_patterns"]
+    assert cp["recent"] and block["available"] is True and block["primary_horizon"] == 10
+    assert [r["id"] for r in block["recent"]] == [r["id"] for r in cp["recent"]] and block["forming"] == cp["forming"]
+    assert [r["id"] for r in block["library"]] == [r["id"] for r in cp["library"]]
+    assert {r["id"] for r in block["active"]} == {a["id"] for a in cp["active"]}
+    dates = {c[0] for c in d["candles"]}
+    assert block["patterns"] and all(x in dates for q in block["patterns"] for x, _ in q["outline"])
+
+
+def test_every_text_the_page_asks_for_exists_in_both_languages():
+    js, i18n = (UI / "chart.js").read_text(encoding="utf-8"), (UI / "i18n.js").read_text(encoding="utf-8")
+    asked = set(re.findall(r'(?<![A-Za-z_.])t\("([a-z0-9_]*[a-z0-9])"', js))
+    assert len(asked) > 100
+    assert {k for k in asked if len(re.findall(rf"\b{k}:", i18n)) < 2} == set()
+
+
+def test_ui_names_the_fibonacci_and_classic_pattern_readings_in_both_languages():
+    import chart_patterns
+    js, i18n = (UI / "chart.js").read_text(encoding="utf-8"), (UI / "i18n.js").read_text(encoding="utf-8")
+    for key in ("cpk_hs_top", "cpk_hs_bottom", "cpk_bull_flag", "cpk_bear_flag", "cpv_ascending", "cpv_descending",
+                "cpv_symmetrical", "cps_open", "cps_target_reached", "cps_failed"):
+        assert len(re.findall(rf"\b{key}:", i18n)) == 2, key
+    for sid in chart_patterns.SIGNAL_IDS:                                   # the Chinese name of each signal row
+        assert f"{sid}:" in i18n, sid
+    # new layers have their own switch; patterns that broke long ago start switched off
+    assert all(f'key: "{k}"' in js for k in ("fib", "patterns", "patterns_old")) and 'START_OFF = new Set(["patterns_old"])' in js
+    css = (UI / "chart.css").read_text(encoding="utf-8")
+    assert css.count("--fib:") == css.count("--cp:") == 3                   # light, dark by system, dark by choice
+
+
 def test_ui_names_the_new_readings_in_both_languages():
     js, i18n = (UI / "chart.js").read_text(encoding="utf-8"), (UI / "i18n.js").read_text(encoding="utf-8")
     for key in ("lg_trendlines", "rg_struct", "rg_wstruct", "ss_uptrend", "sw_higher", "struct_inval", "tl_up",

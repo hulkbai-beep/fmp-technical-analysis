@@ -19,7 +19,8 @@ layouts and the wording rules.
   - fractions: `*_pct`, `returns.*`, `rel_return_*`, `mom_12_1`, `hit_rate`, `median`, `mean`, `p25`,
     `p75`, `median_mae`, `edge.*`, `rv20`, `atr_pct`, `adj_coverage`, `expected_move_1sd_pct`,
     `expected_move_95_pct`, `coverage.within_*`, `sigma_h_pct`, `stop_touch_rate.*`, `first_target_touch_rate`,
-    `vol_pair_odds.*`, `median_abs_move`, `notional_pct_account`;
+    `vol_pair_odds.*`, `median_abs_move`, `notional_pct_account`, the Fibonacci `ratio`, `retraced` and
+    `max_retraced`;
   - already 0-100: `*_pctl`, `pctl_1y`, `vol_pctl`, RSI, ADX, DI.
 - `null` means "not computable": say so and give the reason from the module's `notes` or `reason`.
   Never fill it in.
@@ -68,7 +69,7 @@ layouts and the wording rules.
 **Reading metrics.json**
 - The file is 80-120 KB. The large, rarely needed parts are `levels.candidates`,
   `levels.volume_profile.bins`, `signals.library`, the `dates_sample` lists inside every
-  `active[*].horizons` (signals, price_action, candlesticks), `macro_events.events[*].releases` and
+  `active[*].horizons` (signals, price_action, candlesticks, chart_patterns), `macro_events.events[*].releases` and
   `meta.config_snapshot`.
 - Of `meta.config_snapshot`, read only the thresholds this template names:
   `meta.config_snapshot.horizon.primary` and `.stat_horizons` (section 1), `meta.config_snapshot.regime`
@@ -197,6 +198,9 @@ Do not invent conflicts, and do not drop any.
 - trendlines: `levels.trendlines.up` and `.down`, each `null` or with `anchor` and `second` (`date`,
   `price`), `price` (the line today), `distance_pct`, `distance_atr`, `touches`, `confirmed`, `state`
   (`intact` / `broken`), `broken_on`;
+- Fibonacci: `levels.fibonacci` with `available` (else `reason`), `direction` (`up` / `down`), `start` and `end`
+  (`date`, `price`; `end.provisional`), `retraced`, `max_retraced`, `retracements[*]` (`ratio`, `price`,
+  `distance_pct`, `distance_atr`, `zone`, `reached`) and `extensions[*]` (the same without `reached`);
 - round numbers: `levels.round_numbers.step`;
 - `levels.extremes` and `levels.notes`;
 - `levels.evidence.note` (the zones are reference only);
@@ -227,7 +231,15 @@ Do not invent conflicts, and do not drop any.
    (a close more than 0.25 ATR beyond it)". A trendline is not a zone: it has no test record and its price
    changes every day. A line with two touches is unconfirmed; say "two points so far". Both `null`: leave
    the item out.
-5. A small anchored-VWAP table.
+5. **Fibonacci** (`levels.fibonacci`), two lines. First the leg and how much of it price has given back: "Up leg
+   297.38 (2026-04-08) → 453.40 (2026-09-22): the close has given back 48%, at most 53%". Then the retracements
+   nearest the close, one or two on each side, with price, distance and `zone` ("50%: 375.39, 0.3% below the
+   close, inside S1"), and an extension only when the close is near or beyond the leg's end. When
+   `end.provisional` is true, say the end is not confirmed and that a new extreme moves every price. These
+   are fixed shares of one move and not zones: they have no test record. Name a price that falls in a zone
+   (`zone`) as being there, never as making the zone stronger, and never write that price "should" turn at
+   one. `available` false: one line with the `reason`.
+6. A small anchored-VWAP table.
 
 **Labels:** call the volume profile and VWAPs "daily-bar approximations". The sources `sma50`, `sma100`
 and `sma200` are the 50-, 100- and 200-day SMAs (low-weight moving-average candidates; write them SMA50,
@@ -275,8 +287,8 @@ the last 3 bars."
 **Caveats:** finish with the caveats from `signals.caveats`, condensed to one bullet each. Always cover
 single stock, in-sample, no costs or slippage, and history depth.
 
-### 8. Price action and candlestick patterns (价格行为与 K 线形态)
-These two libraries are context (`references/patterns.md`). Say so once.
+### 8. Price action, candlestick and chart patterns (价格行为、K 线形态与经典形态)
+These three libraries are context (`references/patterns.md`). Say so once.
 
 **Fields:**
 - `price_action.state.label`, `.since`, `.bars`, `.pending` (`label`, `bars`; null when the last bars
@@ -303,7 +315,13 @@ These two libraries are context (`references/patterns.md`). Say so once.
   `edge_median`, `edge_hit_rate`, `confidence`, `last_fired`; `price_action.library[*]` also has
   `fires_total` (signal bars) and `triggered_total` (those entered);
 - `candlesticks.recent[*]`, `candlesticks.last_doji`; `price_action.approximation`, `.caveats`,
-  `candlesticks.caveats`.
+  `candlesticks.caveats`;
+- classic chart patterns: `chart_patterns.forming[*]` (`kind`, `variant`, `start_date`, `end_date`, `height_atr`,
+  `bars_left`, `sides[*]` with `id`, `bias`, `line_price`, `trigger`, `trigger_distance_pct`, `target`,
+  `invalidation`); `chart_patterns.recent[*]` (`id`, `kind`, `variant`, `start_date`, `break_date`, `bars_ago`,
+  `break_rvol`, `line_price`, `target`, `invalidation`, `status`, `status_date`, `closed_back`);
+  `chart_patterns.active[*]` (the same fields as `signals.active[*]`) and `.library[*]`;
+  `chart_patterns.caveats`.
 
 **Layout:**
 1. **Price action:** three or four sentences.
@@ -322,9 +340,23 @@ These two libraries are context (`references/patterns.md`). Say so once.
    - The measured-move targets that are not `reached`, with their distance, as "measured-move zones",
      never as targets to aim for.
 2. **Candlestick patterns:** the most recent patterns (`candlesticks.recent`, up to 3) in one line.
-3. **Active setups and patterns** (`price_action.active`, `candlesticks.active`): the same table and
-   sentence form as section 7, at the primary horizon. None active: "No price-action setup is entered
-   or pending, and no candlestick pattern fired in the last 3 bars."
+   **Classic chart patterns** (`chart_patterns`): one line each.
+   - Every `forming` pattern: its name, the dates it spans, and for each side it can break to the trigger, the
+     measured target and the invalidation: "Symmetrical triangle forming (2026-08-03 to 2026-10-08): it breaks
+     up on a close above 346.10 (measured target 372.40) and down on a close below 331.25 (305.80); it lapses
+     after 9 more bars".
+   - Every `recent` break: the break and what came of it: "Head and shoulders top broke its neckline (352.10)
+     on 2026-10-08, RVOL 1.6: open, measured target 318.70, a close above 371.20 voids it". `closed_back`
+     set: add "closed back through the line on {closed_back}". `target_reached` and `failed` breaks are
+     history: name them in a few words.
+   - Neither: "No classic chart pattern is forming or broke in the last 60 bars."
+   - The measured target is the textbook projection of the pattern's height, not a forecast and not a target
+     to aim for. A low `break_rvol` may be mentioned (the classic texts want volume on a break); no rule
+     depends on it.
+3. **Active setups and patterns** (`price_action.active`, `candlesticks.active`, `chart_patterns.active`): the
+   same table and sentence form as section 7, at the primary horizon. None active: "No price-action setup is
+   entered or pending, and no candlestick or chart pattern fired in the last 3 bars." Classic chart patterns
+   are rare on one stock, so most are `insufficient`: give the n and say it is no evidence.
    - **Entry of a price-action setup.** A setup is an order, not a fill (`entry_rule`). In the Fired
      column give its signal bar and its entry: "signal bar 2026-10-22, entered 2026-10-23 at 373.20"
      for `entry.status: "triggered"`; "signal bar today, pending: entered only if the next bar trades
@@ -358,6 +390,7 @@ These two libraries are context (`references/patterns.md`). Say so once.
 "double-bottom bull flag", "breakout with follow-through", "buy climax", "breakout mode (ii, ioi)",
 "channel line". In Chinese: 紧密上升通道, 交易区间, Always-in 多头, H2, 楔形, 假突破, 等距目标位, 信号 K 线,
 主要趋势反转, 双顶 / 双底, 双底牛旗 / 双顶熊旗, 带跟进的突破, 买入高潮 / 卖出高潮, 突破模式（ii、ioi）, 通道线.
+Classic patterns: 头肩顶 / 头肩底, 颈线, 上升 / 下降 / 对称三角形, 看涨 / 看跌旗形, 量度目标, 斐波那契回撤 / 扩展.
 Entry states: pending 等待触发（下一根涨过 / 跌破信号 K 线才入场）, triggered 已触发, not triggered 未触发（不算交易）.
 
 ### 9. Event risk (事件风险)
@@ -575,6 +608,9 @@ filled).
 Up trendline (2026-06-12 → 2026-09-18, 3 touches): at 4,238.60 today, 5.3% below the close, intact. A
 trendline is not a zone and has no test record. No down trendline.
 
+Fibonacci, up leg 3,560.10 (2026-06-12) → 4,598.10 (2026-09-02): the close has given back 12%, at most 39%.
+The nearest retracement is 38.2% at 4,201.58 (6.1% below the close, in no zone, already reached once).
+
 ## 7. Signal statistics
 | Signal | Fired | Regime | n | Hit | Median | Same-regime | Edge | Sample |
 |---|---|---|---|---|---|---|---|---|
@@ -585,7 +621,7 @@ the median 10-day forward return was +0.8% (hit rate 55%), versus +0.4% (53%) fo
 200-day SMA: an edge of +0.4% / +2 pp, below both edge thresholds.
 - Caveats: single stock, in-sample, no costs or slippage, history since 1996-10-01.
 
-## 8. Price action and candlestick patterns
+## 8. Price action, candlestick and chart patterns
 Context only (daily-bar approximation of Al Brooks' methods). The market
 has been in a tight bull channel since 2026-10-09 (6 bars), always-in long since 2026-09-30; the close
 sits 1.4 ATR above the rising 20 EMA. The last breakout above a trading range (2026-09-24, above
@@ -593,6 +629,9 @@ sits 1.4 ATR above the rising 20 EMA. The last breakout above a trading range (2
 bar was 2026-10-09, entered 2026-10-12 at 4,402.60. No climax. Unreached measured-move zone:
 4,701.20 (+3.1%, +1.4 ATR). Recent candlestick patterns: shooting star 2 bars ago, not at a
 support/resistance zone. No price-action setup is entered or pending in the last 3 bars.
+
+Classic chart patterns: none forming. An ascending triangle (2026-06-18 to 2026-08-05) broke up on 2026-08-10 on
+RVOL 1.7 and reached its measured target of 4,480.00 on 2026-08-31.
 
 | Setup / pattern | Fired | Regime | n | Hit | Median | Same-regime | Edge | Sample |
 |---|---|---|---|---|---|---|---|---|

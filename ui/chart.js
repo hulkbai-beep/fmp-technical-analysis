@@ -78,7 +78,22 @@
       const vals = daily.map((b, i) => i >= from ? x.price - x.slope_per_bar * (N - 1 - i) : null);
       return { ...x, vals, i0: index.get(x.anchor_date), i1: index.get(x.second_date) };
     });
-    return { daily, weekly, series, avwaps, widestClose, trendlines, pa: preparePA(data.price_action, index, align), cs: prepareCS(data.candlesticks, index) };
+    return { daily, weekly, series, avwaps, widestClose, trendlines, fib: prepareFib(data.levels?.fibonacci, index),
+      cps: prepareCP(data.chart_patterns, index), pa: preparePA(data.price_action, index, align), cs: prepareCS(data.candlesticks, index) };
+  }
+
+  // Fibonacci: the leg's two ends as daily indices (a leg that starts before the chart window starts at its edge)
+  function prepareFib(f, index) {
+    if (!f || !f.available) return null;
+    return { ...f, i0: index.get(f.start.date) ?? 0, i1: index.get(f.end.date) ?? 0 };
+  }
+
+  // classic patterns: outline points and line ends as [daily index, price]
+  function prepareCP(p, index) {
+    if (!p || !p.available) return [];
+    const at = ([d, v]) => [index.get(d), v];
+    return (p.patterns || []).map(q => ({ ...q, pts: q.outline.map(at), segs: q.lines.map(l => l.map(at)) }))
+      .filter(q => [...q.pts, ...q.segs.flat()].every(([i]) => i != null));
   }
 
   // chart 2: per-bar arrays share the candles' order; markers, wedges and ranges get daily indices
@@ -119,6 +134,9 @@
     return { byBar };
   }
 
+  // legend items that start switched off
+  const START_OFF = new Set(["patterns_old"]);
+  const isOn = (vis, k) => vis[k] ?? !START_OFF.has(k);
   function loadVis() {
     try { return JSON.parse(global.localStorage.getItem(VIS_KEY)) || {}; } catch (e) { return {}; }
   }
@@ -250,7 +268,45 @@
           <div class="ta-sub">${esc(t("tl_from", x.anchor_date, x.second_date))} · ${esc(t("tl_touches", x.touches))}</div></td></tr>`).join("");
     return card(t("t_levels"), `<div class="ta-tablewrap"><table class="ta-table"><thead><tr><th></th><th>${esc(t("th_level"))}</th>
       <th>${esc(t("th_dist"))}</th><th class="l">${esc(t("th_src"))}</th></tr></thead>
-      <tbody>${res}${price}${sup}${tls}</tbody></table></div><p class="ta-small">${esc(t("lv_ref"))}</p>`);
+      <tbody>${res}${price}${sup}${tls}</tbody></table></div><p class="ta-small">${esc(t("lv_ref"))}</p>${fibHtml(lv.fibonacci)}`);
+  }
+
+  // Fibonacci: the leg, how much of it price has given back, and the retracement and extension prices
+  function fibHtml(f) {
+    if (!f) return "";
+    const head = `<h4 class="ta-h4" title="${esc(t("fib_title"))}">${esc(t("fib_head"))}</h4>`;
+    if (!f.available) return head + `<p class="ta-small">${esc(t("fib_none"))}</p>`;
+    const row = (l, kind) => `<tr><td>${esc(+(l.ratio * 100).toFixed(1) + "%")}</td><td>${esc(fmtPx(l.price))}</td>
+        <td>${esc(fmtPct(l.distance_pct, 1, true))}<br><span class="ta-sub">${esc(fmtSigned(l.distance_atr, 1))} ATR</span></td>
+        <td class="l wrap">${esc([t(kind), l.reached ? t("fib_reached") : null, l.zone ? t("fib_zone", l.zone) : null].filter(Boolean).join(" · "))}</td></tr>`;
+    const rows = [...f.retracements.map(l => [l, "fib_ret"]), ...f.extensions.map(l => [l, "fib_ext"])].sort((a, b) => b[0].price - a[0].price);
+    return head + `<p class="ta-small">${esc(t("fib_leg", f.direction === "up", f.start.date, fmtPx(f.start.price), f.end.date, fmtPx(f.end.price)))}${f.end.provisional ? esc(t("fib_prov")) : ""}${esc(t("fib_back", fmtPct(f.retraced, 0), fmtPct(f.max_retraced, 0)))}</p>
+      <div class="ta-tablewrap"><table class="ta-table"><thead><tr><th>${esc(t("fib_ratio"))}</th><th>${esc(t("th_level"))}</th><th>${esc(t("th_dist"))}</th><th class="l"></th></tr></thead>
+      <tbody>${rows.map(r => row(...r)).join("")}</tbody></table></div><p class="ta-small">${esc(t("fib_note"))}</p>`;
+  }
+
+  // classic patterns: a name with its variant; one line on where it stands
+  const cpName = q => q.kind === "triangle" ? tv("cpv_", q.variant) : tv("cpk_", q.kind);
+  function cpTitle(q) {
+    if (!q.status) return `${cpName(q)} · ${t("cp_forming")} · ` + q.sides.map(s => t("cp_trigger", s.bias > 0, fmtPx(s.trigger))).join(t("sep"));
+    return `${cpName(q)} · ${t("cp_broke", q.bias > 0, q.break_date)} · ${t("cp_target", fmtPx(q.target))} · ${tv("cps_", q.status)}`;
+  }
+
+  function classicHtml(P) {
+    if (!P) return "";
+    if (!P.available) return card(t("t_cp"), `<p class="ta-small">${esc(t("unavailable"))}: ${esc(P.reason ?? "")}</p>`);
+    const arrow = b => `<span class="${b > 0 ? "pos" : "neg"}" aria-hidden="true">${b > 0 ? "▲" : "▼"}</span>`;
+    const span = q => `${q.start_date} → ${q.end_date} · ${t("cp_height", fmtNum(q.height_atr, 1))}`;
+    const forming = (P.forming || []).map(q => `<li><b>${esc(cpName(q))}</b> <span class="ta-sub">${esc(span(q))} · ${esc(t("cp_left", q.bars_left))}</span>` +
+      q.sides.map(s => `<div>${arrow(s.bias)} ${esc(t("cp_trigger", s.bias > 0, fmtPx(s.trigger)))} <span class="ta-sub">${esc(`${fmtPct(s.trigger_distance_pct, 1, true)} · ${fmtSigned(s.trigger_distance_atr, 1)} ATR · ${t("cp_target", fmtPx(s.target))} · ${t("cp_void", s.bias > 0, fmtPx(s.invalidation))}`)}</span></div>`).join("") + "</li>").join("");
+    const recent = (P.recent || []).map(q => `<li class="${q.status === "open" ? "" : "dim"}">${arrow(q.bias)} <b>${esc(cpName(q))}</b> ` +
+      `${esc(t("cp_broke", q.bias > 0, q.break_date))} · ${esc(tv("cps_", q.status) + (q.status_date ? t("paren", q.status_date) : ""))}
+        <div class="ta-sub">${esc([span(q), t("cp_line", fmtPx(q.line_price)), t("cp_target", fmtPx(q.target)), t("cp_void", q.bias > 0, fmtPx(q.invalidation)),
+          q.closed_back ? t("cp_back", q.closed_back) : null, isNum(q.break_rvol) ? t("cp_rvol", fmtNum(q.break_rvol, 1)) : null].filter(Boolean).join(" · "))}</div></li>`).join("");
+    return card(t("t_cp"), `<h4 class="ta-h4">${esc(t("cp_forming"))}</h4>${forming ? `<ul class="ta-list plain">${forming}</ul>` : `<p class="ta-small">${esc(t("cp_none_forming"))}</p>`}
+      <h4 class="ta-h4">${esc(t("cp_recent"))}</h4>${recent ? `<ul class="ta-list plain">${recent}</ul>` : `<p class="ta-small">${esc(t("cp_none_recent"))}</p>`}
+      ${P.active.length ? `<h4 class="ta-h4">${esc(t("setups_active"))}</h4>${activeTable(P.active, P.primary_horizon)}<p class="ta-small">${esc(t("edge_note"))}</p>` : ""}
+      ${libraryTable(P.library)}<p class="ta-small">${esc(t("cp_note"))}</p>`);
   }
 
   function notesHtml(d) {
@@ -280,6 +336,9 @@
     if (d.levels?.resistances?.length) items.push({ key: "resistances", label: t("lg_resistances"), color: "var(--down)", fill: "var(--down-zone)", sw: "box" });
     if (d.levels?.current_zone) items.push({ key: "current", label: t("lg_current"), color: "var(--mid)", fill: "var(--mid-zone)", sw: "box" });
     if (prep.trendlines.length) items.push({ key: "trendlines", label: t("lg_trendlines"), color: "var(--text)", sw: "dash", title: t("tl_title") });
+    if (prep.fib) items.push({ key: "fib", label: t("lg_fib"), color: "var(--fib)", sw: "dash", title: t("fib_title") });
+    if (prep.cps.some(q => !q.older)) items.push({ key: "patterns", label: t("lg_patterns"), color: "var(--cp)", sw: "", title: t("cp_title") });
+    if (prep.cps.some(q => q.older)) items.push({ key: "patterns_old", label: t("lg_patterns_old"), color: "var(--cp)", sw: "", title: t("cp_title_old") });
     if (d.volume_profile?.available) items.push({ key: "vp", label: t("lg_vp"), color: "var(--va)", sw: "box" });
     if ((d.earnings_dates || []).length) items.push({ key: "earnings", label: t("lg_earnings"), color: "var(--text)", sw: "box" });
     return items;
@@ -355,7 +414,7 @@
 
   // ------------------------------------------------------------------ chart drawing
   function draw(st, W) {
-    const d = st.data, prep = st.prep, vis = st.vis, on = k => vis[k] !== false;
+    const d = st.data, prep = st.prep, on = k => isOn(st.vis, k);
     const box = st.box;
     if (!prep.daily.length) { box.innerHTML = `<p class="ta-small">${esc(t("no_data"))}</p>`; return; }
     const vp = d.volume_profile || {};
@@ -576,6 +635,54 @@
       }
     }
 
+    // a daily index as an x position (weekly candles: the candle of its week); outside the view it runs on, for clipped lines
+    const xOf = di => {
+      if (tf === "daily") return cx(di - view.i0);
+      const i = bars.findIndex(b => b.di >= di);
+      return i < 0 ? cx(n - 1) + (di - last.di) / 5 * slot : i ? cx(i) : cx(0) - (bars[0].di - di) / 5 * slot;
+    };
+    let labels = "";
+
+    // Fibonacci: the leg (dotted) and its retracements and extensions, from the leg's start to the right edge
+    if (on("fib") && prep.fib) {
+      const f = prep.fib, x0 = Math.max(0, xOf(f.i0)), pct = r => +(r * 100).toFixed(1) + "%";
+      lineSvg += `<line x1="${xOf(f.i0).toFixed(1)}" y1="${y(f.start.price).toFixed(1)}" x2="${xOf(f.i1).toFixed(1)}" y2="${y(f.end.price).toFixed(1)}" stroke="var(--fib)" stroke-width="1.2" stroke-dasharray="1 4" stroke-linecap="round"/>`;
+      for (const l of [...f.retracements, ...f.extensions]) {
+        if (!inMain(l.price) || x0 >= PW) continue;
+        const yy = Math.round(y(l.price)) + 0.5;
+        lineSvg += `<line x1="${x0.toFixed(1)}" x2="${PW}" y1="${yy}" y2="${yy}" stroke="var(--fib)" stroke-width="1" stroke-dasharray="7 4" opacity="${l.reached ? ".5" : ".9"}"><title>${esc(t("fib_line", pct(l.ratio), fmtPx(l.price)))}</title></line>`;
+        labels += `<text class="fib halo" x="${(x0 + 2).toFixed(1)}" y="${yy - 3}">${pct(l.ratio)}</text>`;
+      }
+    }
+
+    // classic patterns: the swings (a flag's pole) thin, the neckline / sides / channel solid up to the break, where an
+    // arrow points the way it broke; finished ones are paler than those forming or still open
+    {
+      const used = [];
+      for (const q of prep.cps.filter(x => on(x.older ? "patterns_old" : "patterns"))) {
+        const live = !q.status || q.status === "open", op = live ? 1 : 0.55, end = q.segs[0][1];
+        if (xOf(end[0]) < 0 || xOf(q.pts[0][0]) > PW) continue;
+        const pt = ([i, v]) => `${xOf(i).toFixed(1)},${y(v).toFixed(1)}`;
+        const tip = cpTitle(q);
+        lineSvg += `<g opacity="${op}"><title>${esc(tip)}</title><polyline points="${q.pts.map(pt).join(" ")}" fill="none" stroke="var(--cp)" stroke-width="1" stroke-dasharray="2 3"/>` +
+          q.segs.map(l => `<polyline points="${l.map(pt).join(" ")}" fill="none" stroke="var(--cp)" stroke-width="1.8"/>`).join("") + "</g>";
+        if (q.bias && q.status) {
+          const [bi] = end, up = q.bias > 0, b = prep.daily[bi], xb = xOf(bi), yb = up ? y(b.l) + 5 : y(b.h) - 5, dy = up ? 8 : -8;
+          if (inMain(b.c)) labels += `<path d="M${xb.toFixed(1)},${yb.toFixed(1)}l5,${dy}h-10z" fill="var(${up ? "--up" : "--down"})" stroke="var(--card)" opacity="${op}"><title>${esc(tip)}</title></path>`;
+        }
+        // the name: over the pattern, or under it for bottoms and bear flags; it steps away from names already placed
+        const below = q.kind === "hs_bottom" || q.kind === "bear_flag";
+        const ext = [...q.pts, ...q.segs.flat()].reduce((a, c) => (below ? c[1] < a[1] : c[1] > a[1]) ? c : a);
+        const name = cpName(q), w = measure(name, 11, 650);
+        const tx = Math.max(w / 2 + 2, Math.min(PW - w / 2 - 2, xOf(ext[0])));
+        let ty = y(ext[1]) + (below ? 16 : -8);
+        for (let k = 0; k < 4 && used.some(([ux, uy, uw]) => Math.abs(ux - tx) < (uw + w) / 2 + 4 && Math.abs(uy - ty) < 13); k++) ty += below ? 13 : -13;
+        ty = Math.max(top + 10, Math.min(top + HM - 4, ty));
+        used.push([tx, ty, w]);
+        labels += `<text class="cp halo" x="${tx.toFixed(1)}" y="${ty.toFixed(1)}" text-anchor="middle" opacity="${live ? 1 : 0.7}"><title>${esc(tip)}</title>${esc(name)}</text>`;
+      }
+    }
+
     // last close tag on the price axis
     const lastCol = n > 1 && last.c < bars[n - 2].c ? "var(--down)" : "var(--up)";
     fore += `<rect x="${XA - 4}" y="${lastY - 9}" width="${AX - 4}" height="18" rx="4" fill="${lastCol}"/>` +
@@ -637,7 +744,7 @@
     box.innerHTML = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" tabindex="0" aria-label="${esc(t("chart_aria"))}">
       <defs><clipPath id="${id}-clip"><rect x="0" y="${top}" width="${PW}" height="${HM}"/></clipPath></defs>
       ${back}<line x1="0" x2="${PW}" y1="${top + HM + 0.5}" y2="${top + HM + 0.5}" stroke="var(--border)"/>
-      <g clip-path="${clip}">${zones}</g><g clip-path="${clip}">${lineSvg}</g><g clip-path="${clip}" shape-rendering="crispEdges">${candles}</g>${g}${sub}${axis}${fore}
+      <g clip-path="${clip}">${zones}</g><g clip-path="${clip}">${lineSvg}</g><g clip-path="${clip}" shape-rendering="crispEdges">${candles}</g><g clip-path="${clip}">${labels}</g>${g}${sub}${axis}${fore}
       <line class="xh xv" x1="0" x2="0" y1="${top}" y2="${bottom}" visibility="hidden"/>
       <line class="xh xy" x1="0" x2="${PW}" y1="0" y2="0" visibility="hidden"/>
       <g class="xp" visibility="hidden"><rect x="${XA - 4}" y="-9" width="${AX - 4}" height="18" rx="4" fill="var(--text)"/><text x="${XA}" y="4" style="fill:var(--card)"></text></g>
@@ -843,7 +950,7 @@
     const title = t(kind === "pa" ? "t_pa" : "t_cs");
     if (!P || !P.available) return `<section class="ta-card ta-${kind}"><h3>${esc(title)}</h3><p class="ta-small">${esc(t("unavailable"))}: ${esc(P?.reason ?? "")}</p></section>`;
     const legend = patternLegend(kind, P).map(it =>
-      `<button type="button" class="ta-chip" data-k="${esc(it.key)}" aria-pressed="${st.vis[it.key] !== false}">` +
+      `<button type="button" class="ta-chip" data-k="${esc(it.key)}" aria-pressed="${isOn(st.vis, it.key)}">` +
       `<span class="sw ${it.sw}" style="color:${it.color}${it.fill ? ";background:" + it.fill : ""}"></span>${esc(it.label)}</button>`).join("");
     const strip = kind === "pa" ? `<div class="ta-pkey">${[2, 1, 0, -1, -2].map(c =>
       `<span><i style="background:${PA_STATE_COLORS[c]}"></i>${esc(tv("state_", { 2: "tight_bull_channel", 1: "bull_channel", 0: "trading_range", "-1": "bear_channel", "-2": "tight_bear_channel" }[c]))}</span>`).join("")}</div>` : "";
@@ -861,7 +968,7 @@
     if (!box || !pp || !prep.daily.length) return;
     const W = Math.floor(box.clientWidth);
     if (!W) return;
-    const P = kind === "pa" ? d.price_action : d.candlesticks, on = k => st.vis[k] !== false;
+    const P = kind === "pa" ? d.price_action : d.candlesticks, on = k => isOn(st.vis, k);
     const view = currentView(st), bars = prep.daily.slice(view.i0, view.i1 + 1), n = bars.length;
     // the price axis is wide enough for its measured-move tags (tabular figures: measure every digit as 0)
     const tagW = kind === "pa" ? Math.max(0, ...pp.mms.map(m => measure("MM " + fmtPx(m.target).replace(/\d/g, "0"), 11, 650) + 12)) : 0;
@@ -1129,7 +1236,7 @@
     if (st.data !== data) { st.hover = st.hoverDi = st.hoverY = null; st.view = null; }
     st.root = root; st.data = data; st.prep = prepare(data);
     const legend = legendItems(data, st.prep).map(it =>
-      `<button type="button" class="ta-chip" data-k="${esc(it.key)}" aria-pressed="${st.vis[it.key] !== false}"${it.title ? ` title="${esc(it.title)}"` : ""}>` +
+      `<button type="button" class="ta-chip" data-k="${esc(it.key)}" aria-pressed="${isOn(st.vis, it.key)}"${it.title ? ` title="${esc(it.title)}"` : ""}>` +
       `<span class="sw ${it.sw}" style="color:${it.color}${it.fill ? ";background:" + it.fill : ""}"></span>${esc(it.label)}</button>`).join("");
     const vp = data.volume_profile || {};
     root.innerHTML = `${headerHtml(data)}
@@ -1153,7 +1260,7 @@
         ${patternCardHtml(st, "pa", data)}
         ${patternCardHtml(st, "cs", data)}
         <aside class="ta-side">${regimeHtml(data.regime)}${conflictsHtml(data.conflicts)}${signalsHtml(data.signals)}</aside>
-        <div class="ta-below">${levelsHtml(data)}${notesHtml(data)}</div>
+        <div class="ta-below">${levelsHtml(data)}${classicHtml(data.chart_patterns)}${notesHtml(data)}</div>
       </div>
       <p class="ta-disclaimer">${esc(I18N.lang() === "zh" ? t("disclaimer") : data.meta?.disclaimer || t("disclaimer"))}</p>`;
     st.box = root.querySelector(".ta-main .ta-chartbox");
@@ -1166,7 +1273,7 @@
     };
     root.querySelectorAll(".ta-chip").forEach(b => b.addEventListener("click", () => {
       const k = b.dataset.k;
-      st.vis[k] = st.vis[k] === false;
+      st.vis[k] = !isOn(st.vis, k);
       b.setAttribute("aria-pressed", String(st.vis[k]));
       saveVis(st.vis);
       redraw();

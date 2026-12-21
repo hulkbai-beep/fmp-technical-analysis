@@ -3,8 +3,8 @@ Chart data and the self-contained chart.html.
 
 build_chart_data(ctx, modules) turns the analysis context and the module outputs into one
 JSON-safe dict: the last ctx["hz"]["chart_bars"] daily bars (split-adjusted OHLCV), weekly
-candles over the same span, indicator series, levels, the volume profile,
-earnings markers and the summary panels (regime, conflicts, signal statistics, key numbers, data notes).
+candles over the same span, indicator series, levels, the volume profile, Fibonacci levels, classic
+chart patterns, earnings markers and the summary panels (regime, conflicts, signal statistics, key numbers, data notes).
 Every number is computed here or in the modules; ui/chart.js only draws.
 
 write_chart_html(chart_data, path) writes one HTML file with ui/chart.css, ui/i18n.js and
@@ -22,6 +22,7 @@ import numpy as np
 import pandas as pd
 
 import candlesticks as CS
+import chart_patterns as CP
 import config as C
 import indicators as I
 import price_action as PA
@@ -36,7 +37,7 @@ LEVEL_KEYS = ("price", "zone_low", "zone_high", "sources", "touches", "holds", "
               "last_break", "holds_since_break", "volume_share", "score", "round_fill", "distance_pct", "distance_atr")
 MODULE_NAMES = ("market_context", "regime", "trend_momentum", "relative_strength", "mean_reversion",
                 "volume_flow", "volatility", "levels", "multi_timeframe", "event_risk", "dividends",
-                "macro_events", "signals", "price_action", "candlesticks", "conflicts", "scenarios", "risk")
+                "macro_events", "signals", "price_action", "candlesticks", "chart_patterns", "conflicts", "scenarios", "risk")
 TRENDLINE_KEYS = ("kind", "slope_per_bar", "price", "distance_pct", "distance_atr", "touches", "confirmed", "state",
                   "broken_on", "close_side")
 STRUCTURE_KEYS = ("state", "highs", "lows", "last_high", "prev_high", "last_low", "prev_low", "invalidation", "swings")
@@ -242,6 +243,7 @@ def _levels(lv: dict) -> dict:
             "current_zone": None if not cz else {**side([cz])[0], "close_position": cz.get("close_position")},
             # sloping support / resistance: the up line along the swing lows, the down line along the swing highs
             "trendlines": [line(tls[k]) for k in ("up", "down") if isinstance(tls.get(k), dict)],
+            "fibonacci": lv.get("fibonacci"),
             "high_52w": lv.get("high_52w"), "low_52w": lv.get("low_52w"),
             "lookback_bars": lv.get("lookback_bars"), "window_start": lv.get("window_start"),
             "notes": lv.get("notes") or []}
@@ -331,7 +333,8 @@ def _signals(modules: dict, primary: int) -> dict:
 
 
 def _pattern_block(name: str, payload, ctx, modules: dict, win: pd.DataFrame, primary: int, notes: list) -> dict:
-    """Chart 2 / chart 3 payload: the module's chart series plus its active and library tables."""
+    """A pattern module's chart payload (classic patterns on the main chart, charts 2 and 3): its chart series plus
+    its active and library tables."""
     mod = modules.get(name) or {}
     try:
         out = payload(ctx, modules, win.index)
@@ -343,7 +346,7 @@ def _pattern_block(name: str, payload, ctx, modules: dict, win: pd.DataFrame, pr
     out["primary_horizon"] = int(mod.get("primary_horizon") or primary)
     out["active"] = _active_table(mod, primary)
     out["library"] = [{k: r.get(k) for k in LIBRARY_KEYS} for r in mod.get("library") or []]
-    for key in ("recent", "last_doji", "lapsed", "entry_rule"):
+    for key in ("recent", "last_doji", "lapsed", "entry_rule", "forming"):
         if key in mod:
             out[key] = mod[key]
     return out
@@ -448,6 +451,7 @@ def build_chart_data(ctx, modules: dict) -> dict:
         "signals": _signals(modules, primary),
         "price_action": _pattern_block("price_action", PA.chart_payload, ctx, modules, win, primary, notes),
         "candlesticks": _pattern_block("candlesticks", CS.chart_payload, ctx, modules, win, primary, notes),
+        "chart_patterns": _pattern_block("chart_patterns", CP.chart_payload, ctx, modules, win, primary, notes),
         "key_numbers": _key_numbers(bars, ind, modules, levels, earnings),
     }
     data["data_notes"] = _data_notes(ctx, modules, notes)
