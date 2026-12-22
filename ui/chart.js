@@ -1,10 +1,10 @@
 // Technical-analysis chart for chart.html and the local app (ui/index.html): hand-drawn SVG, no
 // libraries. TAChart.render(root, data) draws the header, the main chart (candles, SMAs, anchored
 // VWAPs, support/resistance zones, earnings and ex-dividend markers, the scheduled events after the
-// last candle, volume-profile sidebar, volume / RSI / RS
-// sub-panels), the cross-section card (sector ranks, breadth, what an ETF holds), chart 2 (price
-// action after Al Brooks), chart 3 (candlestick patterns) and the side panels from the JSON that scripts/chart.py builds. Every number shown comes from that JSON; this
-// file only lays it out (weekly candles are precomputed too).
+// last candle, volume-profile sidebar, volume / RSI / RS sub-panels), the cross-section card (sector
+// ranks, breadth, what an ETF holds), chart 2 (price action after Al Brooks), chart 3 (candlestick
+// patterns) and the side panels from the JSON that scripts/chart.py builds. Every number shown comes
+// from that JSON; this file only lays it out (weekly candles are precomputed too).
 (function (global) {
   "use strict";
 
