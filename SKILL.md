@@ -17,11 +17,57 @@ from `metrics.json` only, following `references/report_template.md`. Python does
 does the explaining. The output describes conditions and historical base rates. It carries no scores,
 ratings or overall bias, and it is not advice.
 
-## Setup (once)
+## Where the data comes from: the key first, the connector only as a fallback
+
+1. **The API key is the default.** The scripts take it from `FMP_API_KEY` or, when that is not set, from the
+   first line of `fmp_api_key.txt` in this skill's folder (`FMP_KEY_FILE` names another file). On the user's
+   computer the variable is set; on claude.ai and in the phone app, which have no environment variables, the
+   user's private copy of the skill carries the key file. The file is never committed (`.gitignore`); never
+   print, show or copy its contents. claude.ai's code sandbox reaches FMP only if `financialmodelingprep.com`
+   is on the user's allowed sites (Settings > Capabilities). On claude.ai and the phone, send `chart.html` and
+   the report to the user as files: a path in the workspace is no use there.
+2. **The connector only when the key cannot be used:** there is no key at all, or a run with the key stops
+   because FMP cannot be reached (`cannot reach ...`, a proxy or network refusal, HTTP 403 from the sandbox's
+   proxy rather than from FMP) or because the key is refused (`InvalidKey`). Then, if the FMP connector's tools
+   are in the session (names like `mcp__FMP__chart`), get the data through the connector as below. Say in the
+   reply that the run used the connector and why.
+
+### Connector mode
+
+Do not ask for the key: it must never be typed into the chat. In every command of this file put
+`connector.py run` between `scripts/` and the script's name, without its folder:
+```
+python scripts/connector.py run analyze.py TICKER --horizon swing
+```
+1. When data is missing it prints numbered connector calls and stops with exit code 3; no report or file has been
+   written. Load the tools it names in one search, then make all the calls in parallel, exactly as printed, each with
+   `_save_result_to_file` set to true.
+2. Store the results. The characters after `toolu_` in a saved file's name are enough to name it; a result too short
+   to be saved goes on stdin, copied exactly:
+   ```
+   python scripts/connector.py add 1=01V4ieTmLeaf 3=0157r3UzazNq <<'EOF'
+   2=[{"symbol":"AAPL","price":342.01}]
+   EOF
+   ```
+   A result that does not fit its request is refused with the reason: check the numbers and add it again. `N=missing`
+   is only for a call the plan does not include, or one that failed twice.
+3. Run the same command again. It takes 3 to 5 rounds; the last one prints the script's normal output with its
+   normal exit code. Never write an analysis from the raw connector results: the figures come from the script.
+
+About 15 calls for one stock. The other horizon, or `--contract`, then needs none.
+Connector mode needs the saved results as files. Claude Code saves large results to files; claude.ai and the phone
+app keep every result in the conversation, so there the 18-year price history cannot reach the script: use the key
+file there, and if it cannot be used either, say so rather than copying price rows by hand.
+If the session has neither the key nor the connector, say so: the user can add the key file to their claude.ai copy of
+the skill, or connect FMP in Claude's connector settings. Prices are kept for an hour and the rest for half a day;
+`python scripts/connector.py clear` forgets them (in place of `--refresh`).
+
+## Setup (once, with an API key)
 
 1. `pip install -r requirements.txt` (pandas and numpy; Python 3.11+, built for Python 3.13 with
    pandas 3.0 and numpy 2.5).
-2. Set the API key as an environment variable, never in a file or a command you show:
+2. Set the API key as an environment variable, never in a command you show (claude.ai and the phone app: the
+   key file instead, see above):
    - Windows: `setx FMP_API_KEY "<key>"`, then open a **new** terminal.
    - macOS / Linux: `export FMP_API_KEY=<key>` in the shell profile.
    - Never print, echo or log the key, and never paste it into a reply. The scripts redact it.
@@ -71,7 +117,8 @@ ratings or overall bias, and it is not advice.
      extended-hours price. The issuer's file is one request, and not one of FMP's. 17 of the calls (SPY, ^VIX, the 11
      sector ETFs, RSP, IWM and the two calendars) are the same for every symbol, so the next one that day needs about
      8, an ETF up to 29. A same-day re-run makes 0, or only those 2 once they are more than 5 minutes old.
-   - Exit codes: 0 means OK, 1 a data or symbol problem, 2 an API key problem. Relay the message
+   - Exit codes: 0 means OK, 1 a data or symbol problem, 2 an API key problem
+     (without a key, use the connector: see above). Relay the message
      printed on stderr.
 3. **Read `metrics.json`.** Skip the bulky parts listed in the template (`levels.candidates`,
    `levels.volume_profile.bins`, `signals.library`, `dates_sample`, `macro_events.events[*].releases`,

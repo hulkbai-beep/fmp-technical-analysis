@@ -7,7 +7,7 @@ and lists where they disagree.
 
 ```
 pip install -r requirements.txt
-python scripts/fmp_client.py check                    # connection and plan check (needs FMP_API_KEY)
+python scripts/fmp_client.py check                    # connection and plan check (needs FMP_API_KEY or the key file)
 python scripts/analyze.py AAPL --horizon swing        # -> ta-output/AAPL_<date>/metrics.json, chart.html (3 charts)
 python scripts/analyze.py SOXX                        # an ETF: its ten largest holdings come from its issuer's file
 python scripts/analyze.py AAPL --contract aapl.json   # also the ta-3.7 contract (swing + position) for other tools
@@ -84,12 +84,17 @@ Tickers: share classes may be typed `BRK.B`, `BRK/B` or `brk b`; every entry poi
 
 With an official FMP key, set only `FMP_API_KEY` and leave `FMP_BASE_URL` and `FMP_TLS_VERIFY` unset;
 certificate verification stays on. Only with a third-party proxy that has a self-signed certificate
-set `FMP_TLS_VERIFY=0`, for that process only (see `SKILL.md` > Setup). Never store or print the API key.
+set `FMP_TLS_VERIFY=0`, for that process only (see `SKILL.md` > Setup). Never print the API key.
+
+claude.ai and the phone app have no environment variables: the private copy of the skill uploaded there carries
+the key on the first line of `fmp_api_key.txt` in the skill's folder (git-ignored, never committed), and
+`financialmodelingprep.com` must be on claude.ai's allowed sites (Settings > Capabilities). Without a usable key
+the skill falls back to Claude's FMP connector (`scripts/connector.py`, see `SKILL.md`).
 
 | Path | Contents |
 |---|---|
 | `SKILL.md` | setup, workflow, interpretation rules, options, edge cases, troubleshooting |
-| `scripts/` | `analyze.py` (entry point), `fmp_client.py`, `fetch.py`, `market_calendar.py` (NYSE trading calendar), `indicators.py`, `regime.py`, `modules.py`, `cross_section.py` (sector ranks, market breadth, what a fund holds), `funds.py` (what kind of fund an ETF is, its issuer's list of holdings), `levels.py`, `dividends.py` (ex-dividend dates), `macro.py` (scheduled US macro events), `extended_hours.py` (the after-hours or pre-market price against the close), `signal_stats.py`, `price_action.py`, `candlesticks.py`, `chart_patterns.py` (head and shoulders, double and triple tops and bottoms, triangles, rectangles, wedges, flags, cups with handles), `swings.py` (ATR swing points, swing structure, trendlines, Fibonacci), `scenarios.py` (conflicts, scenarios, risk), `chart.py`, `crosscheck.py`, `contract.py` (the ta-3.7 contract), `symbols.py` (ticker normalisation), `config.py` (every threshold) |
+| `scripts/` | `analyze.py` (entry point), `fmp_client.py`, `connector.py` (no API key: data through Claude's FMP connector), `fetch.py`, `market_calendar.py` (NYSE trading calendar), `indicators.py`, `regime.py`, `modules.py`, `cross_section.py` (sector ranks, market breadth, what a fund holds), `funds.py` (what kind of fund an ETF is, its issuer's list of holdings), `levels.py`, `dividends.py` (ex-dividend dates), `macro.py` (scheduled US macro events), `extended_hours.py` (the after-hours or pre-market price against the close), `signal_stats.py`, `price_action.py`, `candlesticks.py`, `chart_patterns.py` (head and shoulders, double and triple tops and bottoms, triangles, rectangles, wedges, flags, cups with handles), `swings.py` (ATR swing points, swing structure, trendlines, Fibonacci), `scenarios.py` (conflicts, scenarios, risk), `chart.py`, `crosscheck.py`, `contract.py` (the ta-3.7 contract), `symbols.py` (ticker normalisation), `config.py` (every threshold) |
 | `contracts/` | `ta-3.7.schema.json`: every field of the contract other tools read instead of `metrics.json` (JSON Schema) |
 | `references/` | `report_template.md` (report structure), `methodology.md`, `signals.md`, `patterns.md` (chart patterns, price action and candlestick patterns) |
 | `ui/` | standard-library local web UI and the chart's JS/CSS |

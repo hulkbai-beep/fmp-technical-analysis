@@ -4,8 +4,9 @@ Minimal client for the Financial Modeling Prep (FMP) *stable* API, used by the
 fmp-technical-analysis skill.
 
 - Standard library only; works on Windows, macOS and Linux.
-- The API key is read from the FMP_API_KEY environment variable. It never appears
-  in cache files, file names or printed output.
+- The API key is read from the FMP_API_KEY environment variable or, when that is not set, from the
+  key file (FMP_KEY_FILE, default fmp_api_key.txt in the skill's folder; claude.ai and the phone app
+  have no environment variables). It never appears in cache files, file names or printed output.
 - Responses are cached on disk. Daily price data, the quote, the earnings calendar and the
   dividends are reused for the rest of the New York day (a same-day re-run requests none of them),
   except that a response cached before that day's bar is complete is refetched once that time
@@ -23,7 +24,10 @@ fmp-technical-analysis skill.
   That request never carries the API key.
 
 Connection settings (environment variables):
-  FMP_API_KEY       required. Official FMP key, or the token a proxy service gave you.
+  FMP_API_KEY       Official FMP key, or the token a proxy service gave you. Required unless the key file
+                    exists.
+  FMP_KEY_FILE      file holding the key on its first line, used when FMP_API_KEY is not set
+                    (default: fmp_api_key.txt in the skill's folder; never committed, see .gitignore).
   FMP_BASE_URL      default https://financialmodelingprep.com . Set it to use a
                     third-party proxy, e.g. https://1.2.3.4
   FMP_PATH_PREFIX   path before the endpoint name (default "stable"; auto-detected for proxies)
@@ -63,6 +67,7 @@ from zoneinfo import ZoneInfo
 import config as C
 
 OFFICIAL_BASE = "https://financialmodelingprep.com"
+KEY_FILE_NAME = "fmp_api_key.txt"   # in the skill's folder; holds the key when FMP_API_KEY is not set
 OFFICIAL_HOSTS = {"financialmodelingprep.com", "www.financialmodelingprep.com"}
 AUTH_STYLES = ("header", "bearer", "x-api-key", "query")
 PREFIX_CANDIDATES = ("stable", "")
@@ -173,6 +178,19 @@ def _same_session(written: datetime, now: datetime, complete_from: str = C.MARKE
     return written.hour * 60 + written.minute >= close or now.hour * 60 + now.minute < close
 
 
+def key_file() -> Path:
+    return Path(os.environ.get("FMP_KEY_FILE") or Path(__file__).resolve().parent.parent / KEY_FILE_NAME)
+
+
+def key_from_file() -> str:
+    """The first line of the key file, or "" when there is none."""
+    try:
+        lines = key_file().read_text(encoding="utf-8-sig").splitlines()
+    except (OSError, UnicodeDecodeError):
+        return ""
+    return lines[0].strip() if lines else ""
+
+
 class _SameHost(urllib.request.HTTPRedirectHandler):
     """Follows a redirect only to another https address on the host that was asked."""
 
@@ -186,11 +204,12 @@ class _SameHost(urllib.request.HTTPRedirectHandler):
 class FMPClient:
     def __init__(self, api_key=None, cache_dir=None, use_cache=True, refresh=False,
                  max_per_min=None, timeout=30):
-        self.api_key = (api_key or os.environ.get("FMP_API_KEY", "")).strip()
+        self.api_key = (api_key or os.environ.get("FMP_API_KEY", "")).strip() or key_from_file()
         if not self.api_key:
             raise InvalidKey(
-                "FMP_API_KEY is not set. Set it as an environment variable "
-                "(Windows: setx FMP_API_KEY \"your_key\", then open a new terminal)."
+                "FMP_API_KEY is not set and there is no key file. Set it as an environment variable "
+                "(Windows: setx FMP_API_KEY \"your_key\", then open a new terminal), or put it on the first "
+                f"line of {key_file()} (claude.ai, the phone app)."
             )
         self.cache_dir = Path(cache_dir) if cache_dir else default_cache_dir()
         self.use_cache = use_cache
