@@ -9,7 +9,7 @@ and lists where they disagree.
 pip install -r requirements.txt
 python scripts/fmp_client.py check                    # connection and plan check (needs FMP_API_KEY)
 python scripts/analyze.py AAPL --horizon swing        # -> ta-output/AAPL_<date>/metrics.json, chart.html (3 charts)
-python scripts/analyze.py SOXX --holdings "AVGO:8.95,AMD:8.89"   # an ETF with its largest holdings (see SKILL.md)
+python scripts/analyze.py SOXX                        # an ETF: its ten largest holdings come from its issuer's file
 python scripts/analyze.py AAPL --contract aapl.json   # also the ta-3.7 contract (swing + position) for other tools
 python ui/server.py                                   # local UI at http://127.0.0.1:8876
 python -m pytest -q                                   # offline tests
@@ -66,9 +66,18 @@ is more than 1 ATR away) and, per horizon, `extended_hours_passed` (the triggers
 already passed). 3.6 adds no field and changes no reading: `chart_patterns` also finds double and triple tops and
 bottoms, rectangles, wedges and cups with handles, as new values of `kind`, `id` and the points' labels. 3.7 adds
 `cross_section` and changes no existing field: the rank of the symbol's sector among the 11 sector ETFs and the symbol
-against it, RSP and IWM against SPY as breadth proxies, and for an ETF its sector weights and, when a list is given, its
-largest holdings. The contract selects facts and judges nothing; position sizing is left to the caller.
+against it, RSP and IWM against SPY as breadth proxies, and for an ETF its sector weights and its largest holdings. For
+an ETF it also adds what kind of fund it is (`company.fund`) and when its largest holdings report (`event.holdings`, per
+horizon `holdings_reporting`). The contract selects facts and judges nothing; position sizing is left to the caller.
 Fields are only ever added within a major version; renaming or removing one means a new major version.
+
+**Stocks and ETFs are handled differently.** A stock is one company; an ETF's price is the value of what it holds. Moving
+averages, patterns, levels, signal statistics and risk arithmetic are the same for both. For an ETF the run also finds
+out what kind of fund it is (stocks, foreign stocks, bonds, a commodity, crypto, volatility; leveraged or inverse), says
+which readings need care because of it, and looks at its ten largest holdings: who moved the fund and who reports next.
+The list is read from the issuer's own site (iShares, SPDR, Invesco, VanEck, Vanguard, ARK), one file per fund and day,
+with its source and date shown next to it. The issuers publish these files for personal use; no API key is sent there.
+For another issuer pass the list by hand: `--holdings "AVGO:8.95,AMD:8.89" --holdings-source "issuer, date"`.
 
 Tickers: share classes may be typed `BRK.B`, `BRK/B` or `brk b`; every entry point turns them into FMP's
 `BRK-B` (`scripts/symbols.py`). Foreign suffixes such as `SHOP.TO` are refused with a hint.
@@ -80,7 +89,7 @@ set `FMP_TLS_VERIFY=0`, for that process only (see `SKILL.md` > Setup). Never st
 | Path | Contents |
 |---|---|
 | `SKILL.md` | setup, workflow, interpretation rules, options, edge cases, troubleshooting |
-| `scripts/` | `analyze.py` (entry point), `fmp_client.py`, `fetch.py`, `market_calendar.py` (NYSE trading calendar), `indicators.py`, `regime.py`, `modules.py`, `cross_section.py` (sector ranks, market breadth, what a fund holds), `levels.py`, `dividends.py` (ex-dividend dates), `macro.py` (scheduled US macro events), `extended_hours.py` (the after-hours or pre-market price against the close), `signal_stats.py`, `price_action.py`, `candlesticks.py`, `chart_patterns.py` (head and shoulders, double and triple tops and bottoms, triangles, rectangles, wedges, flags, cups with handles), `swings.py` (ATR swing points, swing structure, trendlines, Fibonacci), `scenarios.py` (conflicts, scenarios, risk), `chart.py`, `crosscheck.py`, `contract.py` (the ta-3.7 contract), `symbols.py` (ticker normalisation), `config.py` (every threshold) |
+| `scripts/` | `analyze.py` (entry point), `fmp_client.py`, `fetch.py`, `market_calendar.py` (NYSE trading calendar), `indicators.py`, `regime.py`, `modules.py`, `cross_section.py` (sector ranks, market breadth, what a fund holds), `funds.py` (what kind of fund an ETF is, its issuer's list of holdings), `levels.py`, `dividends.py` (ex-dividend dates), `macro.py` (scheduled US macro events), `extended_hours.py` (the after-hours or pre-market price against the close), `signal_stats.py`, `price_action.py`, `candlesticks.py`, `chart_patterns.py` (head and shoulders, double and triple tops and bottoms, triangles, rectangles, wedges, flags, cups with handles), `swings.py` (ATR swing points, swing structure, trendlines, Fibonacci), `scenarios.py` (conflicts, scenarios, risk), `chart.py`, `crosscheck.py`, `contract.py` (the ta-3.7 contract), `symbols.py` (ticker normalisation), `config.py` (every threshold) |
 | `contracts/` | `ta-3.7.schema.json`: every field of the contract other tools read instead of `metrics.json` (JSON Schema) |
 | `references/` | `report_template.md` (report structure), `methodology.md`, `signals.md`, `patterns.md` (chart patterns, price action and candlestick patterns) |
 | `ui/` | standard-library local web UI and the chart's JS/CSS |

@@ -33,8 +33,10 @@ How every number in `metrics.json` is produced. Parameter names in `CODE` refer 
 | Stock OHLCV | `historical-price-eod/full` | `open, high, low, close, volume` (split-adjusted price **and** volume; not dividend-adjusted) | levels, indicators, signals, chart |
 | Stock adjusted prices | `historical-price-eod/dividend-adjusted` | `adj_open, adj_high, adj_low, adj_close`, left-joined onto the /full dates | returns, realized volatility, beta, forward returns, earnings reactions |
 | SPY, sector ETF | `historical-price-eod/dividend-adjusted`, last `BENCHMARK_YEARS` = 5 years, one request each | `open..close` = adjusted prices; `adj_*` = the same | market context, relative strength |
-| All 11 sector ETFs, RSP, IWM; a fund's holdings given with `--holdings` | the same request | the same | the `cross_section` module (section 3 O), nothing else |
-| A fund's sector weights | `etf/sector-weightings`, one request, ETFs and funds only | `sector`, `weightPercentage` | the `cross_section` module |
+| All 11 sector ETFs, RSP, IWM | the same request | the same | the `cross_section` module (section 3 O), nothing else |
+| What kind of fund an ETF is, its sector weights | `etf/info`, `etf/sector-weightings`, one request each, ETFs and funds only | `assetClass`, `name`, `description`, `website`, `securityCusip`; `sector`, `weightPercentage` | section 1.9, the `cross_section` module |
+| An ETF's holdings | not from FMP: the file its issuer publishes, one download (section 1.9), or `--holdings` | ticker, name, weight, shares, market value, sector, date | the next row |
+| The largest holdings themselves | `historical-price-eod/dividend-adjusted` as for SPY, and `earnings`, one request each per holding | adjusted prices; report dates | the `cross_section` and `event_risk` modules, nothing else |
 | ^VIX | `historical-price-eod/full`, last 5 years | volume is 0 | VIX level and percentile |
 | Profile, quote, earnings | `profile`, `quote`, `earnings` | as returned; earnings: report dates only (`date`, `reported`) | name, sector, ETF flag, IPO date; snapshot quote; earnings calendar |
 | NYSE holidays | `holidays-by-exchange`, `exchange=NYSE`, `HISTORY_START` through Dec 31 of next year, one request | `date, name, isClosed, adjCloseTime` (full closures and early closes) | the exchange calendar (section 1.7) |
@@ -47,7 +49,8 @@ How every number in `metrics.json` is produced. Parameter names in `CODE` refer 
 - The sector ETF comes from `profile.sector` via `SECTOR_ETF`: Technology→XLK, Financial Services→XLF,
   Healthcare→XLV, Consumer Cyclical→XLY, Consumer Defensive→XLP, Energy→XLE, Industrials→XLI,
   Basic Materials→XLB, Real Estate→XLRE, Utilities→XLU, Communication Services→XLC.
-- ETFs and funds (`isEtf` or `isFund`) skip the earnings and sector modules; their benchmark is SPY.
+- ETFs and funds (`isEtf` or `isFund`) skip the earnings and sector modules; their benchmark is SPY. Their largest
+  holdings stand in for both (sections 3 J and 3 O).
   SPY itself skips relative strength vs SPY and reuses its own split-adjusted bars as the benchmark (no
   extra request), so its market-context and regime readings cannot disagree. FMP labels SPY's sector "Financial Services", which means nothing for an ETF, so the snapshot
   leaves `sector` empty for ETFs.
@@ -98,9 +101,10 @@ dividend adjustment.
   - stock: 25 (profile, holidays-by-exchange, quote, earnings, /full ×2, /dividend-adjusted ×2, dividends,
     SPY, sector ETF, ^VIX, economic-calendar, then the other 10 sector ETFs, RSP, IWM), in that order: the holiday
     list comes before every request cached by the session rule, whose cutoff it sets (section 1.4)
-  - ETF: 25 (no earnings, all 11 sector ETFs at the end, then etf/sector-weightings)
-  - SPY itself: 24 (as an ETF, without a separate SPY request)
-  - one more for each holding given with `--holdings`
+  - ETF: 46 (no earnings, all 11 sector ETFs at the end, then etf/info, etf/sector-weightings, and the bars and the
+    earnings of its ten largest holdings); 26 when there is no list to measure; with `--holdings`, two for each one given
+  - SPY itself: 45 (as an ETF, without a separate SPY request)
+  - an ETF also needs one file from its issuer's site, which is not an FMP request and not in `meta.network_calls`
   - every symbol: 2 more, before the cross-section's, when the run falls between the last bar's close and the next
     regular open (aftermarket-trade, aftermarket-quote)
   - 17 are the same for every symbol of a day (SPY, ^VIX, the sector ETFs, RSP, IWM, the holiday list, the economic
@@ -129,8 +133,8 @@ dividend adjustment.
   - Dividends follow the bars because FMP re-bases `adjDividend` on every split, as it does the
     `/full` prices: both come from the same day, so a split between two runs cannot leave cached
     amounts on the old basis against new bars.
-- **Other endpoints** use a time-to-live: profile and a fund's sector weights 1 day, the NYSE holiday list 7 days
-  (`CALENDAR_TTL_SECONDS`), the economic calendar 12 hours (`MACRO_TTL_SECONDS`).
+- **Other endpoints** use a time-to-live: the profile, a fund's record and sector weights and its issuer's list 1 day,
+  the NYSE holiday list 7 days (`CALENDAR_TTL_SECONDS`), the economic calendar 12 hours (`MACRO_TTL_SECONDS`).
   - The holiday request's parameters change once a year, so it is nearly always a cache hit.
   - The economic-calendar window depends on `as_of` only, not on the horizon, so the second horizon of
     `--contract` is served from the cache. A re-run more than 12 hours after the first requests it again.
@@ -180,8 +184,9 @@ keeps the weekday rules: 16:15 (`MARKET_CLOSE_BUFFER`), weekdays for the stale c
 - **Where it is recorded:** `meta.skipped[<module>]`, `meta.restricted` and the notes.
   - The analysis continues without the affected input and fills nothing in.
   - Skip keys: `profile`, `quote`, `earnings`, `sector`, `spy`, `vix`, `dividends`, `macro_events`,
-    `fund_sectors` (an ETF's sector weights), `extended_hours`. The last one also appears, with its reason and
-    without a note, whenever the check does not apply (during a session, or on stale bars): then nothing is missing.
+    `fund_info` and `fund_sectors` (an ETF's record and sector weights), `extended_hours`. The last one also appears,
+    with its reason and without a note, whenever the check does not apply (during a session, or on stale bars): then
+    nothing is missing.
 - **Modules** whose inputs are missing report `available: false` with the reason. They are listed in
   `meta.modules_unavailable`.
 - **The NYSE holiday list** has no skip key: without it the built-in exchange rules stand in (section
@@ -190,6 +195,8 @@ keeps the weekday rules: 16:15 (`MARKET_CLOSE_BUFFER`), weekdays for the stale c
   not adjusted; `levels.notes` says so.
 - **A missing sector ETF, RSP or IWM** has no skip key either: `cross_section` names it in its `notes` or in the `reason`
   of the block that needs it, and every other module is unaffected.
+- **An issuer's list that cannot be used** has none either: `cross_section.fund.holdings` has the `code` and the `reason`
+  (section 1.9). It says nothing about FMP: the two connections are separate.
 - **No usable /full history** stops the run with "no price data for X".
 
 ### 1.7 Exchange calendar (`market_calendar.py`)
@@ -257,6 +264,67 @@ keeps the weekday rules: 16:15 (`MARKET_CLOSE_BUFFER`), weekdays for the stale c
   so this is causal. Without a dividend column, or with zeros in it, every result is the same as before.
 - **Deliberately unchanged:** ATR and the true range, candles, price action, SMAs, RSI, MACD and the
   Bollinger and Keltner bands use the bars as they traded, as charting platforms do (section 7).
+
+### 1.9 Funds: what kind, and what is inside (`funds.py`)
+
+A stock is one company. An ETF's price is the value of what it holds, so its own bars cannot say what moved it, and its
+kind decides which of the usual readings need care.
+
+**What kind of fund** (`snapshot.fund`). FMP's `profile.industry` ends in Leveraged (inverse funds too), Bonds,
+Cryptocurrency or Global, and `etf/info` has an `assetClass`. Neither covers every fund, so its name and sector weights
+fill in. The weights also decide when the subject is not the content: ARKF and WGMI are filed under Cryptocurrency and
+hold shares.
+- `asset`: `equity`, `foreign_equity`, `bond`, `commodity`, `crypto`, `volatility`, or null when FMP does not say.
+- `daily_reset` (leveraged or inverse), `inverse`, and `futures` (a commodity, crypto or volatility fund that holds
+  futures instead of the thing itself).
+- `read`: the ids of what to read with care. The numbers do not change; the chart, the terminal and the report say so.
+
+  | Id | Applies to | Why |
+  |---|---|---|
+  | `reset` | leveraged and inverse funds | the multiple holds for one day. Over several days the compounding of daily moves takes the result away from the multiple, and a choppy market costs the fund money, so long SMAs, levels and the 52-week range describe the drift as well |
+  | `inverse` | inverse funds | the fund rises when what it tracks falls |
+  | `not_stocks` | bonds, commodities, crypto, volatility | no sector and no companies: `own_sector` is null and no list is read |
+  | `gaps` | foreign stocks, commodities, crypto, volatility | what it tracks trades while New York is closed, so the open jumps without news in the fund |
+  | `roll` | funds of futures | expiring contracts are replaced by the next ones at another price, which adds up over the years |
+  | `volume` | every fund | shares are created and redeemed on demand, so volume does not show a shortage of sellers or buyers as it does for a stock |
+
+**The issuer's list.** FMP sells fund holdings only in its highest plan, but issuers publish them. The fund's own page
+(`website`) tells whose it is, and the address stays on that issuer's hosts:
+
+| Issuer | File | Date of the list |
+|---|---|---|
+| iShares | CSV linked from the fund's page | previous session |
+| SPDR (State Street) | XLSX by ticker | previous session |
+| Invesco | JSON by CUSIP, behind the fund's page | previous session |
+| VanEck | XLSX linked from the fund's page | previous session |
+| Vanguard | JSON by ticker, behind the fund's page | last month-end, about two weeks later |
+| ARK | CSV by the fund's name | same day |
+
+- **The request** (`fmp_client.download`): https only, certificate always checked, redirects only within the host, at most
+  `DOWNLOAD_MAX_BYTES` = 10 MB, one try. It carries no key and no cookie of an earlier call, and says only what is asking
+  (`DOWNLOAD_AGENT`). A site that refuses it is not tried any other way. The files are published for personal use.
+- **Which lines count:** shares of companies. Cash, money funds, futures, currencies, rights and warrants are left out
+  by the file's own type column, or by name where it has none (SPDR, ARK).
+- **The ten largest** (`XS_TOP_HOLDINGS`), with FMP's symbol when the ticker can be a US one.
+- **Is it the same company?** A foreign line can carry a ticker that means another company in New York (Roche is ROP on
+  Vanguard's list, and Roper Technologies on FMP). So the price the issuer used (market value / shares) must be within
+  `XS_PRICE_TOL` = 5% of FMP's close on the list's date or the session before. SPDR gives no values: there the ratio of
+  weight to shares, scaled by the median holding, stands in for the price.
+- **Enough to speak for the fund:** the holdings that can be measured must be at least `XS_MIN_HELD` = 25% of it.
+- **Nothing is estimated.** Without a usable list `cross_section.fund.holdings` has `available: false` and a `code`:
+
+  | Code | Meaning |
+  |---|---|
+  | `reset` | a leveraged or inverse fund holds swaps and futures |
+  | `not_stocks` | no companies inside |
+  | `issuer` | no reader for this issuer (`issuer`) |
+  | `failed` | no file, not a list, or older than `XS_LIST_MAX_AGE_DAYS` = 60 days |
+  | `spread` | the ten largest are less than 25% of the fund (RSP, IWM) |
+  | `unlisted` | they are more than that, but too few of them have a US listing (EEM) |
+  | `no_bars` | FMP has no current bars for any of them |
+
+- **Sector names.** For some funds FMP gives industries ("Application Software") instead of sectors. When iShares' list
+  names a sector for each line, the weights are added up from it, and a note says so.
 
 ---
 
@@ -660,7 +728,8 @@ crosscheck, contract and UI, not just a config entry.
   `invalidation.distance_atr` is in daily ATRs. A reading only: the weekly direction and the alignment
   above still come from the averages.
 
-### J. Event risk (`event_risk`, stocks only)
+### J. Event risk (`event_risk`)
+For a stock:
 - **Next earnings:** the earliest report after `as_of`, or one dated `as_of` that is not reported yet.
   - Calendar days to the report.
   - Trading days (`trading_days_est`): NYSE sessions from `as_of` to the report date, counted with numpy
@@ -673,6 +742,16 @@ crosscheck, contract and UI, not just a config entry.
   report date / adj close of the last bar before it - 1.
   - Up to `EARNINGS_REACTIONS_MAX` = 12 latest reports, giving n, median and mean absolute move.
   - Fewer than `EARNINGS_REACTIONS_MIN` = 8 gets a small-sample note.
+
+An ETF reports nothing itself, so the block is unavailable and `holdings` takes its place: the same rules applied to each
+of its largest holdings (section 1.9).
+- **`rows`,** the earliest report first: `symbol`, `weight`, `date`, `calendar_days`, `trading_days_est`,
+  `within_horizon`, the median absolute two-day move around its past reports (`median_abs_move`, `reactions_n`) and
+  `fund_effect` = that move × the weight: how far the ETF goes when only this holding makes its usual move. It has no
+  direction, and it is null below 8 past reports.
+- **`within`:** the holdings that report inside the primary horizon and their weight together. `no_date`: holdings without
+  an upcoming date on FMP.
+- It is context: a holding's report is no conflict and no signal, and the risk notes do not change.
 
 ### K. Ex-dividend dates (`dividends`)
 Stocks, ETFs and SPY alike, from the parsed dividends (section 1.8) and the bars up to `as_of`.
@@ -939,12 +1018,13 @@ days, for three questions its own chart cannot answer. It is context: no other m
   Less than 1 point apart is `in_line`. FMP has no advance-decline line and no list of new highs, so these ratios
   stand in for them. A narrow market can stay narrow for months: the reading times nothing.
 - **`fund`** (ETFs and funds): `sectors` = FMP's sector weights; `weight_above_sma50`, `weight_above_sma200` and
-  `weight_beating_spy_*` = the share of the fund in sectors whose ETF is above its average or ahead of SPY.
-  - `holdings` needs a list (`--holdings`, up to `XS_MAX_HOLDINGS` = 15, the largest first), because FMP's
-    `etf/holdings` is not part of every plan. `source` is the text of `--holdings-source`. For each one: the weight,
-    the 20-session and 3-month return, the distance to its SMA50 and SMA200, and `contribution_*` = weight × return.
-    Then how many are above each average, and up to `XS_MOVERS` = 3 that `lifted` or `dragged` the fund most (by return
-    when a weight is missing).
+  `weight_beating_spy_*` = the share of the fund in sectors whose ETF is above its average or ahead of SPY. These are
+  null for a fund without stocks and for a leveraged or inverse one, whose swaps are not in its weights.
+  - `holdings`: the ten largest of the issuer's list (section 1.9; `source` names it and its date), or the ones given with
+    `--holdings` (up to `XS_MAX_HOLDINGS` = 15; `source` is the text of `--holdings-source`). `missing` names those left
+    out and why. For each of the others: the weight, the 20-session and 3-month return, the distance to its SMA50 and
+    SMA200, and `contribution_*` = weight × return. Then how many are above each average, and up to `XS_MOVERS` = 3 that
+    `lifted` or `dragged` the fund most (by return when a weight is missing).
   - Contributions use today's weights, so they are estimates: a holding that rose weighed less at the start.
 - **A large stock is part of its own benchmark.** NVDA, AAPL and MSFT are a big part of XLK and of SPY, AMZN and TSLA of
   XLY. Their gap to the sector is therefore smaller than their gap to its other members, and a narrow advance may be
@@ -1142,13 +1222,18 @@ drop out.
     breaking bar; the ones that broke more than 60 bars ago start switched off. A card below lists them;
   - earnings dates (E) and ex-dividend dates (D) on the time axis, the next one dashed;
   - right of the last candle, a shaded area for the next h sessions (10 or 60) with the events scheduled in them:
-    earnings, the ex-dividend date and the macro events up to tier `CHART_MACRO_TIER` (2 for swing, 1 for position,
-    where 60 sessions hold too many tier-2 releases to label). Its sessions are evenly spaced on a scale of their
-    own, and panning back moves it out of the view. Past macro dates are not in the data and not drawn;
+    earnings (for an ETF those of its largest holdings), the ex-dividend date and the macro events up to tier
+    `CHART_MACRO_TIER` (2 for swing, 1 for position, where 60 sessions hold too many tier-2 releases to label). Its
+    sessions are evenly spaced on a scale of their own, and panning back moves it out of the view. Past macro dates are
+    not in the data and not drawn;
   - with `extended_hours.alert`, the extended-hours price as a dashed line and axis tag, and the warning with the
     prices it has passed above the chart;
   - a volume-profile sidebar (POC, value area);
   - volume with RVOL, RSI(14) with 30/70 lines, and the RS line vs SPY rebased to 100 at the window start.
+- **An ETF's page** differs from a stock's: the header names the kind of fund, with a warning for a daily reset or an
+  inverse fund; the earnings tile counts the holdings that report inside the horizon; and the cross-section card ends
+  with what to read differently from a stock (the `read` ids of section 1.9 in words) and the holdings with their next
+  report, or why they were not measured.
 - **Cross-section card:** below the main chart, module O over a window the reader can switch (3 or 6 months; it opens
   on the horizon's own). First this run's reading in words with its numbers: the market, its breadth, the sector, the
   symbol against its sector and, for an ETF, what is inside it. Then the sector table (rank and its change, a bar for
@@ -1223,8 +1308,9 @@ with FMP's `technical-indicators/sma` (periodLength 50 and 100, timeframe 1day) 
 - Daily data only, apart from the extended-hours check. VWAP and the volume profile are approximations, and
   intraday structure is invisible.
 - Benchmarks cover the last 5 years, so RS lines, beta and the VIX percentile use at most that span.
-- Breadth is read from two ETFs, not from advancing and declining issues, and a fund's holdings only from the list the
-  run was given: a stale list gives stale weights.
+- Breadth is read from two ETFs, not from advancing and declining issues.
+- A fund's holdings are the ten largest, with the weights of the list's date: they do not cover the rest of the fund. Six
+  issuers can be read; their files can move or change form, and then the block says it has no list.
 - The default route is FMP's official API with certificate verification on. A third-party proxy
   (`FMP_BASE_URL`) may serve data that differs from it; the report names the data source, and key
   figures from a proxy should be verified.

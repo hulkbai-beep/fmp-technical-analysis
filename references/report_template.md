@@ -20,8 +20,8 @@ layouts and the wording rules.
     `p75`, `median_mae`, `edge.*`, `rv20`, `atr_pct`, `adj_coverage`, `expected_move_1sd_pct`,
     `expected_move_95_pct`, `coverage.within_*`, `sigma_h_pct`, `stop_touch_rate.*`, `first_target_touch_rate`,
     `vol_pair_odds.*`, `median_abs_move`, `notional_pct_account`, the Fibonacci `ratio`, `retraced` and
-    `max_retraced`, and in `cross_section` every `return_*`, `rel_return_*`, `ratio_change_20d`, `weight*` and
-    `contribution_*`;
+    `max_retraced`, in `cross_section` every `return_*`, `rel_return_*`, `ratio_change_20d`, `weight*` and
+    `contribution_*`, and in `event_risk.holdings` `weight` and `fund_effect`;
   - already 0-100: `*_pctl`, `pctl_1y`, `vol_pctl`, RSI, ADX, DI.
 - `null` means "not computable": say so and give the reason from the module's `notes` or `reason`.
   Never fill it in.
@@ -94,7 +94,7 @@ the bracketed headings.
 ### 1. Snapshot (快照)
 **Fields:**
 - `snapshot.name`, `ticker`, `snapshot.exchange`, `snapshot.sector` / `snapshot.industry` (stocks only),
-  `snapshot.is_etf`;
+  `snapshot.is_etf`; for an ETF `snapshot.fund`: `.asset`, `.daily_reset`, `.inverse`, `.read`;
 - `snapshot.price` (the last complete close, dated `snapshot.price_date` = `as_of`) and
   `snapshot.change_1d_pct`;
 - `snapshot.quote_price` / `snapshot.quote_time` (FMP's latest quote; may be intraday);
@@ -111,6 +111,22 @@ the bracketed headings.
 **Layout:** a two-column table (Item | Value), then the warnings from the rules above as a short
 bullet list, or "No data-quality warnings." Add the calendar line to that list only when the source is
 "rules".
+
+**What kind of fund** (ETFs). A stock is one company, an ETF is a basket, and the reader has to know which readings
+differ. Give the kind a row ("Fund | ETF of stocks", "… of foreign stocks", "… of bonds", "a commodity", "crypto",
+"volatility", with "leveraged" or "inverse, reset every day"). Then one bullet for every id in `snapshot.fund.read`:
+
+| Id | English | 中文 |
+|---|---|---|
+| `reset` | It resets its multiple every day. Held for more than a day, the result is not the multiple of the longer move, and a choppy market costs it money. Long averages, levels and the 52-week range are distorted: read the index or stock it tracks first. | 每天重置倍数：持有超过一天，结果就不等于标的涨跌幅乘以倍数，来回震荡时会一直磨损。长期均线、关键价位和 52 周高低点都会被带偏，先看它跟踪的指数或股票。 |
+| `inverse` | It rises when what it tracks falls: a bullish reading here is a bearish one there. | 方向是反的：它涨，说明跟踪的标的在跌，图上的看涨读数对标的是看跌。 |
+| `not_stocks` | It holds no stocks, so there is no sector to rank and no company inside. Strength against SPY says which kind of asset money prefers. | 里面不是股票，不和板块比，也没有成分股；和 SPY 的强弱对比说明资金偏向哪一类资产。 |
+| `gaps` | What it tracks trades while New York is closed. A gap is no breakout by itself, and a stop can be jumped overnight. | 它跟踪的资产在美股休市时还在交易：跳空不等于突破，止损价可能在隔夜被直接跳过去。 |
+| `roll` | It holds futures and rolls them: over the years its price drifts away from the spot price, and old levels mean little. | 里面是期货，要不断换成下一期合约：长期走势会和现货拉开距离，几年前的价位参考价值小。 |
+| `volume` | Shares are created and redeemed on demand, so its volume is only a secondary reading. | 份额可以随时申购和赎回，成交量只作次要参考。 |
+
+`reset` and `inverse` open the warning list, right after an extended-hours alert. Close with "Moving averages, patterns,
+levels, signal statistics and risk arithmetic work as for a stock." (均线、形态、关键价位、信号统计和止损的算法，和个股是同一套。)
 
 **Extended hours.** Give the price a row under the last close: "After hours (2026-10-16 17:42 New York) |
 4479.80 (+0.1%, +0.0 ATR from the close)", or "Pre-market" for `pre_market`.
@@ -140,10 +156,11 @@ bullet list, or "No data-quality warnings." Add the calendar line to that list o
   - `.sectors.beating_spy_w`, `.above_sma50`, `.above_sma200`, and `.rows` for the first and the last sector by rank;
   - `.breadth.participation_w`; `.rel_return_w` of `.breadth.equal_weight` (RSP) and `.breadth.small_cap` (IWM), and
     `.spy_return_w` of either;
-  - ETFs only, `.fund`: `.weight_above_sma50`, `.weight_beating_spy_w`, and `.holdings` when a list was given: `.used`,
-    `.weight`, `.above_sma50` of `.with_sma50`, `.above_sma200` of `.with_sma200`, `.lifted_20d`, `.dragged_20d`,
-    `.dragged_3m` when `.fund_return_3m` is below zero, else `.lifted_3m`, `.source`, `.missing`. Without weights
-    (`.weight` null) those lists rank by return: write "rose most", not "added most".
+  - ETFs only, `.fund`: `.weight_above_sma50`, `.weight_beating_spy_w`, and `.holdings` when it is `.available`:
+    `.used`, `.weight`, `.above_sma50` of `.with_sma50`, `.above_sma200` of `.with_sma200`, `.lifted_20d`,
+    `.dragged_20d`, `.dragged_3m` when `.fund_return_3m` is below zero, else `.lifted_3m`, `.source` (the issuer and the
+    date of its list: always give both), `.missing`; otherwise `.code`, `.reason`. Without weights (`.weight` null)
+    those lists rank by return: write "rose most", not "added most".
 
 **Layout:** a three-row table (Benchmark | Reading | Detail). Then the sub-heading `### Cross-section` (横向背景), the
 sentence that says why it is there, and a table (Question | Reading | How to use it) with one row per question. The
@@ -176,8 +193,19 @@ the rows up. Relative returns are in percentage points.
 **Skipped blocks:** for ETFs the sector block of `market_context` is skipped ("ETF: sector module skipped"); the
 cross-section still covers their sectors. A missing SPY or ^VIX block shows its `reason`, and so does an unavailable
 `cross_section`, `.sectors` or `.breadth`. `.own_sector` null: the stock has no sector ETF, or no sector holds half of the
-fund; for a fund give its largest sectors from `.fund.sectors` with their ranks instead. `.fund.holdings` null: say that no
-list of holdings was given, so what carries the ETF is not measured.
+fund; for a fund of stocks give its largest sectors from `.fund.sectors` with their ranks instead. For a fund with
+`not_stocks` in `snapshot.fund.read` leave out the first two questions and the last one, and say of breadth that it
+describes the stock market, not this fund. `.fund.holdings.available` false: answer "What carries the ETF?" with the
+reason, in words that fit `.code`:
+
+| Code | English | 中文 |
+|---|---|---|
+| `reset` | It follows its index or stock through swaps and futures, so there are no holdings to look at. | 主要靠互换合约和期货跟踪标的，没有成分股可以看。 |
+| `issuer` | Not measured: the program cannot read this issuer's list, and none was passed with `--holdings`. | 没有测：程序还不会读这家发行商的名单，也没有用 `--holdings` 传入。 |
+| `failed` | Not measured: the issuer's list could not be read this time ({reason}). | 没有测：这次没有取到发行商的名单（{reason}）。 |
+| `spread` | Not measured: the ten largest are only {weight} of it, too little to speak for the fund. | 没有测：很分散，最大的 10 只合计只占 {weight}，说明不了整只 ETF。 |
+| `unlisted` | Not measured: of its ten largest holdings ({weight}), those with a US listing are only {usable}. | 没有测：最大的 10 只合计占 {weight}，其中有美股日线的只占 {usable}。 |
+| `no_bars` | Not measured: no daily bars for its holdings. | 没有测：持仓的日线都没有取到。 |
 
 ### 3. Regime (市场状态)
 **Fields:**
@@ -221,7 +249,8 @@ trend votes, weekly direction and 52-week high lean down).
 - relative strength: `relative_strength.vs_spy.rel_return_3m/6m`, `.rs_new_high` / `.rs_new_low`, the same
   for `relative_strength.vs_sector` (stocks), `relative_strength.beta_1y`, `.corr_1y`;
 - mean reversion: `mean_reversion.rsi14`, `.rsi2`, `.z20`, `.bb_pct_b`, `.dist_sma50_atr`;
-- volume / flow: `volume_flow.rvol`, `.updown_volume_ratio_50d`, `.obv.divergence`, `.ad.divergence`;
+- volume / flow: `volume_flow.rvol`, `.updown_volume_ratio_50d`, `.obv.divergence`, `.ad.divergence` (for an ETF add
+  "secondary: an ETF's price follows its holdings");
 - volatility: `volatility.atr14`, `.atr_pct`, `.bb_width_pctl`, `.squeeze.on`, `.squeeze.bars`.
 
 **Swing structure row.** Put it right after the trend row. Readings: the last two swing highs and lows
@@ -458,8 +487,8 @@ Classic patterns: 头肩顶 / 头肩底, 颈线, 上升 / 下降 / 对称三角�
 Entry states: pending 等待触发（下一根涨过 / 跌破信号 K 线才入场）, triggered 已触发, not triggered 未触发（不算交易）.
 
 ### 9. Event risk (事件风险)
-Scheduled events: earnings (stocks only), the next ex-dividend date and US macro releases. They are
-context; say so once. Earnings
+Scheduled events: earnings (for an ETF those of its largest holdings), the next ex-dividend date and US macro
+releases. They are context; say so once. A stock's earnings
 inside the horizon is also listed among the conflicts (section 5): call it a conflict listed there, never a
 signal (in Chinese 冲突项, not 信号), here and in the reply.
 
@@ -468,7 +497,10 @@ signal (in Chinese 冲突项, not 信号), here and in the reply.
   - `event_risk.next_earnings.date`, `.calendar_days`, `.trading_days_est`;
   - `event_risk.within_horizon`, `event_risk.horizon_days`;
   - `event_risk.reactions.n`, `.median_abs_move`, `.mean_abs_move`;
-  - `event_risk.method`, `event_risk.notes`.
+  - `event_risk.method`, `event_risk.notes`;
+  - ETFs: `event_risk.holdings` with `.available` (else `.reason`), `.horizon_days`, `.within.symbols` and
+    `.within.weight`, `.rows[*]` (`symbol`, `weight`, `date`, `trading_days_est`, `within_horizon`, `median_abs_move`,
+    `reactions_n`, `fund_effect`; earliest first), `.no_date`, `.source`.
 - Ex-dividend date:
   - `dividends.pays_dividends`;
   - `dividends.next_ex_dividend.date`, `.amount`, `.amount_pct`, `.amount_atr`, `.trading_days_to`;
@@ -489,6 +521,15 @@ signal (in Chinese 冲突项, not 信号), here and in the reply.
 1. **Earnings** (stocks): 2-4 sentences. Say whether earnings fall inside the horizon. Give the median
    absolute two-day reaction over n reports, and label it a two-day close-to-close move (FMP has no
    before/after market flag). If n < 8 (`config.EARNINGS_REACTIONS_MIN`), say the sample is small.
+   **ETFs:** "The ETF has no earnings of its own; the risk sits in its largest holdings." (ETF 没有自己的财报，风险在大持仓身上。)
+   - Some report inside the horizon (`.within.symbols`): name them with date and weight, their weight together, and the one
+     with the largest `fund_effect`: "AVGO (8.9% of the fund) usually moves 8.4% over the two sessions around a report
+     (median of 12), by weight about 0.7% of SOXX". That is an estimate of size, never of direction.
+   - None: "None of its ten largest holdings reports inside the horizon; the next is TXN on 2027-01-26."
+   - `.no_date`: "No report date found for …".
+   - `.available` false: no company inside (`not_stocks`, `reset`): one line. Otherwise say that the reports of its
+     holdings were not checked and why (the reason of section 2). With the code `spread` add that each holding is a small
+     part of the fund, so one company's report matters little.
 2. **Ex-dividend date:** one or two sentences.
    - Inside the horizon (`dividends.within_horizon` true): the date, the trading days to it, and that the
      price is expected to open lower by about the dividend (`amount`, `amount_pct` of the close,
@@ -520,9 +561,8 @@ signal (in Chinese 冲突项, not 信号), here and in the reply.
 - The ex-dividend drop is mechanical, not a bearish signal. Gaps down on ex-dividend bars are already
   measured net of the dividend (`levels.gap_adjustment`).
 
-**Skipped:** ETFs skip only the earnings part ("No earnings: ETF."); the ex-dividend and macro parts still
-apply. A restricted or missing endpoint: give that part's reason (`event_risk.reason`,
-`dividends.reason`, `macro_events.reason`).
+**Skipped:** a restricted or missing endpoint: give that part's reason (`event_risk.reason`, `dividends.reason`,
+`macro_events.reason`). An ETF's `event_risk.available` is false by design: use `event_risk.holdings`.
 
 ### 10. Scenarios (情景)
 **Fields:**
