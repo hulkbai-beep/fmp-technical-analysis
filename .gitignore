@@ -3,3 +3,4 @@ __pycache__/
 .pytest_cache/
 *.pyc
 .pytest_tmp/
+fmp_api_key.txt

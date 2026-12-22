@@ -700,7 +700,27 @@ def test_key_never_reaches_cache_files_or_names(client, tmp_path):
 
 def test_missing_key_explains_setx(monkeypatch, tmp_path):
     monkeypatch.delenv("FMP_API_KEY", raising=False)
+    monkeypatch.setenv("FMP_KEY_FILE", str(tmp_path / "none.txt"))
     with pytest.raises(fmp_client.InvalidKey, match="setx FMP_API_KEY"):
+        fmp_client.FMPClient(cache_dir=tmp_path)
+
+
+def test_key_file_is_used_when_the_variable_is_not_set(monkeypatch, tmp_path):
+    monkeypatch.delenv("FMP_API_KEY", raising=False)
+    path = tmp_path / "fmp_api_key.txt"
+    path.write_text("\ufeff  file-key-123  \nsecond line\n", encoding="utf-8")
+    monkeypatch.setenv("FMP_KEY_FILE", str(path))
+    assert fmp_client.FMPClient(cache_dir=tmp_path).api_key == "file-key-123"
+    monkeypatch.setenv("FMP_API_KEY", "env-key")              # the variable wins over the file
+    assert fmp_client.FMPClient(cache_dir=tmp_path).api_key == "env-key"
+
+
+def test_empty_key_file_counts_as_no_key(monkeypatch, tmp_path):
+    monkeypatch.delenv("FMP_API_KEY", raising=False)
+    path = tmp_path / "fmp_api_key.txt"
+    path.write_text("\n", encoding="utf-8")
+    monkeypatch.setenv("FMP_KEY_FILE", str(path))
+    with pytest.raises(fmp_client.InvalidKey, match="key file"):
         fmp_client.FMPClient(cache_dir=tmp_path)
 
 
