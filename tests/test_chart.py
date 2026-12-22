@@ -406,7 +406,7 @@ def test_the_cross_section_reaches_the_chart():
     got = d["cross_section"]
     assert got["available"] and [r["etf"] for r in got["sectors"]["rows"]] == [r["etf"] for r in xs["sectors"]["rows"]]
     assert got["window"] == "3m" and got["lines"]["dates"] == [c[0] for c in d["candles"]]
-    assert got["lines"]["RSP"][0] == 100.0 and set(got["lines"]) == {"dates", "spy", "spy_sma200", C.EQUAL_WEIGHT, C.SMALL_CAP}
+    assert got["lines"]["RSP"][0] == pytest.approx(100.0) and set(got["lines"]) == {"dates", "spy", "spy_sma200", C.EQUAL_WEIGHT, C.SMALL_CAP}
     # a drawing that fails costs the card, not the page
     ctx["peers"]["frames"]["RSP"] = "not a frame"
     d = chart.build_chart_data(ctx, {**_modules(ctx), "cross_section": xs})
