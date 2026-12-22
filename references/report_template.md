@@ -142,7 +142,8 @@ bullet list, or "No data-quality warnings." Add the calendar line to that list o
     `.spy_return_w` of either;
   - ETFs only, `.fund`: `.weight_above_sma50`, `.weight_beating_spy_w`, and `.holdings` when a list was given: `.used`,
     `.weight`, `.above_sma50` of `.with_sma50`, `.above_sma200` of `.with_sma200`, `.lifted_20d`, `.dragged_20d`,
-    `.source`, `.missing`.
+    `.dragged_3m` when `.fund_return_3m` is below zero, else `.lifted_3m`, `.source`, `.missing`. Without weights
+    (`.weight` null) those lists rank by return: write "rose most", not "added most".
 
 **Layout:** a three-row table (Benchmark | Reading | Detail). Then the sub-heading `### Cross-section` (横向背景), the
 sentence that says why it is there, and a table (Question | Reading | How to use it) with one row per question. The
@@ -156,7 +157,7 @@ reader may not know why these readings are in the report, so keep the sentence a
 | Is its sector strong? (板块强不强) | Sector and stock both strong: the advance has its sector behind it. A strong stock in a weak sector rests on its own volume and key levels. (板块和个股都强，上涨有板块配合；个股强而板块弱，更要看它自己的量价和关键价位。) |
 | Does it move on its own or with its sector? (个股自己在走，还是跟着板块) | Separates the stock's own strength or weakness from what its sector gives it. (把个股自己的强弱和板块带来的部分分开。) |
 | Do most stocks back the index? (多数股票有没有跟上指数) | After a narrow advance the index looks better than most stocks, so a bullish signal needs the stock's own volume and price to confirm it. Weak breadth can last for months and does not time a top or a bottom. (涨势窄时指数看着比多数股票好，看涨信号要靠个股自己的量价来确认；宽度弱可以持续几个月，不能用来判断顶部或底部的时间。) |
-| What carries the ETF? (ETF 靠什么在动), ETFs only | If it rises while most large holdings are below their 50-day SMA, the advance rests on the one or two that added most: look at their earnings dates and key levels too. (ETF 在涨而多数大持仓在 50 日线下方，涨势就靠贡献最大的那一两只，它们的财报日和关键价位要一起看。) |
+| What carries the ETF? (ETF 靠什么在动), ETFs only | If it rises while most large holdings are below their 50-day SMA, the advance rests on the one or two that added most: look at their earnings dates and key levels too. If it falls, start with the ones that dragged it most. (ETF 在涨而多数大持仓在 50 日线下方，涨势就靠贡献最大的那一两只，它们的财报日和关键价位要一起看；ETF 在跌时，先看拖累最大的几只。) |
 
 **Labels in words** (a label restates the numbers next to it: give both):
 

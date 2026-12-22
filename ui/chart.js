@@ -1366,11 +1366,14 @@
       row(t("xs_k_symbol", etf), both ? t(`xs_c_${own["sector_vs_spy_" + w]}_${own["symbol_vs_sector_" + w]}`, etf) : null,
         both ? [vsText(own.etf, own["symbol_rel_return_" + w]), vsText("SPY", X.symbol_vs_spy?.[w])] : []) + inside;
   }
-  // an ETF from the inside: its largest holdings when they were given, else the sectors its weight sits in
+  // an ETF from the inside: its largest holdings when they were given, else the sectors its weight sits in. Who moved it:
+  // both sides over the last sessions, and over 3 months the side the fund itself went
   function insideRow(X, row) {
-    const F = X.fund, H = F?.holdings, k = X.recent_bars, names = xs => xs.join(t("sep"));
+    const F = X.fund, H = F?.holdings;
+    const moved = (side, w, span) => H[`${side}_${w}`].length ? t("xs_hold_" + side, span, H[`${side}_${w}`].join(t("sep")), isNum(H.weight)) : null;
     if (H?.available && H.with_sma50) return row(t("xs_k_inside"), t("xs_in_holdings", H.above_sma50, H.with_sma50),
-      [H.lifted_20d.length ? t("xs_hold_lift", k, names(H.lifted_20d)) : null, H.dragged_20d.length ? t("xs_hold_drag", k, names(H.dragged_20d)) : null]);
+      [...["lifted", "dragged"].map(side => moved(side, "20d", t("xs_days", X.recent_bars))),
+        H.fund_return_3m ? moved(H.fund_return_3m > 0 ? "lifted" : "dragged", "3m", t("xs_w_3m")) : null]);
     return F?.sectors?.length > 1 && isNum(F.weight_above_sma50) ? row(t("xs_k_inside"), t("xs_in_sectors", fmtPct(F.weight_above_sma50, 0)), []) : "";
   }
 

@@ -380,6 +380,23 @@ def test_holdings_are_refused_for_a_stock():
 
 
 # ---------------------------------------------------------------------------- CLI
+def test_terminal_names_who_moved_a_fund():
+    held = {"available": True, "source": "issuer, 2026-10-15", "weight": 0.3, "above_sma50": 2, "with_sma50": 3, "above_sma200": 1, "with_sma200": 3,
+            "fund_return_3m": -0.1, "lifted_20d": ["AAA", "BBB"], "dragged_20d": [], "lifted_3m": ["BBB"], "dragged_3m": ["CCC"]}
+
+    def line(**kw):
+        m = {"ticker": "FUND", "horizon": "swing", "cross_section": {"fund": {"holdings": {**held, **kw}}}}
+        return analyze._cross_lines(m)[-1].split(": ", 1)[1]
+
+    count = "2 of 3 above their 50-day SMA, 1 of 3 above the 200-day"
+    # both sides over the last sessions, over 3 months the side the fund went
+    assert line() == f"{count}; lifted over 20 sessions by AAA, BBB; dragged over 3 months by CCC (issuer, 2026-10-15)"
+    assert line(fund_return_3m=0.1, dragged_20d=["CCC"], lifted_20d=[]) == (
+        f"{count}; dragged over 20 sessions by CCC; lifted over 3 months by BBB (issuer, 2026-10-15)")
+    # without weights nobody knows who added what
+    assert line(weight=None) == f"{count} (issuer, 2026-10-15)"
+
+
 def test_cli_prints_the_cross_section_and_takes_a_list_of_holdings(monkeypatch, tmp_path, capsys):
     fake = etf_market(prices={"NVDA": series("2018-06-19", seed=51)})
     fake.profiles["ACME"] = profile_row("ACME")
@@ -398,8 +415,8 @@ def test_cli_prints_the_cross_section_and_takes_a_list_of_holdings(monkeypatch, 
     assert f"Technology (XLK) is {own['rank_6m']} of 11 over 6m" in lines["sector rank"] and "QQQ " in lines["sector rank"]
     assert f"over 6m: SPY {eq['spy_return_6m'] * 100:+.1f}%, RSP " in lines["breadth"] and "IWM " in lines["breadth"]
     held = xs["fund"]["holdings"]
-    assert f": {held['above_sma50']} of 1 above their 50-day SMA, {held['above_sma200']} of 1 above the 200-day; over 20 sessions " in lines["holdings"]
-    assert lines["holdings"].endswith(" by NVDA (given with --holdings, source not stated)")
+    assert f": {held['above_sma50']} of 1 above their 50-day SMA, {held['above_sma200']} of 1 above the 200-day; " in lines["holdings"]
+    assert " over 20 sessions by NVDA" in lines["holdings"] and lines["holdings"].endswith(" (given with --holdings, source not stated)")
     assert analyze.main(["QQQ", "--out", str(out)]) == 0
     assert printed()["holdings"].endswith(": not measured: no list given (--holdings)")
     assert analyze.main(["ACME", "--out", str(out)]) == 0

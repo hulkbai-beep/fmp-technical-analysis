@@ -423,7 +423,8 @@ def test_ui_explains_every_cross_section_reading_in_both_languages():
     names += [f"xs_phase_{p}{x}" for p in phases for x in ("", "_is")] + [f"xs_c_{a}_{b}" for a in sides for b in sides]
     names += [f"xs_part_{XS.participation(a, b)}" for a in moves for b in moves] + [f"xs_w_{w}" for w in C.RS_WINDOWS]
     names += [f"sec_{name}" for name in C.SECTOR_ETF] + ["xs_intro", "xs_k_market", "xs_k_breadth", "xs_k_sector", "xs_k_symbol", "xs_k_inside"]
-    assert len(phases) == 5 and len(set(names)) == 9 + 10 + 9 + 7 + 2 + 11 + 6
+    names += ["xs_hold_lifted", "xs_hold_dragged"]
+    assert len(phases) == 5 and len(set(names)) == 9 + 10 + 9 + 7 + 2 + 11 + 6 + 2
     assert {k for k in names if len(re.findall(rf'(?<!\w){re.escape(k)}"?:', i18n)) != 2} == set()          # zh and en
     assert all(f'helpHtml("{key}"' in js for key in ("xs_sec", "xs_br", "xs_fund"))
     css = (UI / "chart.css").read_text(encoding="utf-8")

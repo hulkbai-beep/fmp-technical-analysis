@@ -416,10 +416,12 @@ def _cross_lines(m: dict) -> list[str]:
                      + ", ".join(f"{b['etf']} {pp(b[f'rel_return_{w}'])}" for b in etfs))
     held = (fund or {}).get("holdings") or {}
     if held.get("available"):
-        moved = [f"{word} by {', '.join(held[key])}" for word, key in (("lifted", "lifted_20d"), ("dragged", "dragged_20d")) if held[key]]
+        went = "lifted" if (held["fund_return_3m"] or 0) > 0 else "dragged"
+        moved = [f"; {side} over {span} by {', '.join(held[f'{side}_{k}'])}"
+                 for side, k, span in (("lifted", "20d", f"{C.SLOPE_BARS} sessions"), ("dragged", "20d", f"{C.SLOPE_BARS} sessions"),
+                                       (went, "3m", "3 months")) if held["weight"] is not None and held[f"{side}_{k}"]]
         lines.append(f"  holdings     : {held['above_sma50']} of {held['with_sma50']} above their 50-day SMA, "
-                     f"{held['above_sma200']} of {held['with_sma200']} above the 200-day"
-                     + (f"; over {C.SLOPE_BARS} sessions {', '.join(moved)}" if moved else "") + f" ({held['source']})")
+                     f"{held['above_sma200']} of {held['with_sma200']} above the 200-day{''.join(moved)} ({held['source']})")
     elif fund:
         lines.append(f"  holdings     : {held.get('reason') or 'not measured: no list given (--holdings)'}")
     return lines
