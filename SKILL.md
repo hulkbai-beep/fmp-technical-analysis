@@ -1,6 +1,6 @@
 ---
 name: fmp-technical-analysis
-description: Technical analysis of one US-listed stock or ETF from Financial Modeling Prep (FMP) daily data - market regime, trend and moving averages, RSI, MACD, momentum, relative strength vs SPY and the sector ETF, volume flow, volatility, support/resistance and Fibonacci levels, classic chart patterns (head and shoulders, triangles, flags), back-tested signal statistics, Al Brooks-style price action (trend vs trading range, H2/L2, wedges, double tops and bottoms, trend reversals, failed breakouts, measured moves) and candlestick patterns with their own statistics, event risk (earnings, ex-dividend dates and scheduled US macro releases inside the horizon), scenarios and risk arithmetic, plus three interactive charts. Use it when the user asks for technical analysis, a chart, support/resistance, moving averages, RSI, MACD, momentum, price action, Al Brooks, candlestick or chart patterns, Fibonacci or the trend of a ticker, including in Chinese (技术面, 技术分析, K线形态, 价格行为, 支撑阻力, 斐波那契, 头肩, 均线, 趋势, 走势).
+description: Technical analysis of one US-listed stock or ETF from Financial Modeling Prep (FMP) daily data - market regime, trend and moving averages, RSI, MACD, momentum, relative strength vs SPY and the sector ETF, volume flow, volatility, support/resistance and Fibonacci levels, classic chart patterns (head and shoulders, triangles, wedges, flags, cups), back-tested signal statistics, Al Brooks-style price action (trend vs trading range, H2/L2, wedges, double tops and bottoms, trend reversals, failed breakouts, measured moves) and candlestick patterns with their own statistics, event risk (earnings, ex-dividend dates and scheduled US macro releases inside the horizon), scenarios and risk arithmetic, plus three interactive charts. Use it when the user asks for technical analysis, a chart, support/resistance, moving averages, RSI, MACD, momentum, price action, Al Brooks, candlestick or chart patterns, Fibonacci or the trend of a ticker, including in Chinese (技术面, 技术分析, K线形态, 价格行为, 支撑阻力, 斐波那契, 头肩, 双顶, 杯柄, 均线, 趋势, 走势).
 ---
 
 # Technical analysis (FMP)
@@ -53,7 +53,7 @@ ratings or overall bias, and it is not advice.
 2. **Run** from the skill folder:
    `python scripts/analyze.py TICKER --horizon swing|position [--out DIR] [--refresh] [--history-start YYYY-MM-DD] [--contract PATH]`.
    - Output goes to `./ta-output/<TICKER>_<as_of>/` by default.
-   - Add `--contract PATH` only when another tool needs the ta-3.5 contract: the other horizon also runs,
+   - Add `--contract PATH` only when another tool needs the ta-3.6 contract: the other horizon also runs,
      from the cache, and the contract covers both (see "Contract for other tools").
    - An uncached run makes 13 API calls for a stock, 11 for an ETF and 10 for SPY, plus 2 for the
      extended-hours price when it runs between a close and the next open. A same-day re-run makes 0, or
@@ -159,13 +159,16 @@ ratings or overall bias, and it is not advice.
     statistics. Describe them; never call one a buy or sell signal;
   - a candlestick pattern with `at_level: true` formed at a support/resistance zone (`level`). Say where
     it formed; the statistics are for the pattern anywhere, not for the pattern at a level.
-- **Classic chart patterns** (`chart_patterns`: head and shoulders, triangles, flags) are context too, found by
-  fixed rules where a chartist uses judgement:
-  - a `forming` pattern is not a signal: give the close that would break it (`sides[*].trigger`), both ways for a
-    triangle, and when it lapses;
+- **Classic chart patterns** (`chart_patterns`: head and shoulders, double and triple tops and bottoms, triangles,
+  rectangles, wedges, flags and cups with handles) are context too, found by fixed rules where a chartist uses
+  judgement:
+  - a `forming` pattern is not a signal: give the close that would break it for every side it can break to
+    (`sides[*].trigger`), and when it lapses;
   - a break (`recent`) is described with its `status`: open, target reached or failed, and whether price closed back
     through the line. The measured `target` is the textbook projection of the pattern's height, never a forecast
     or a price target presented as advice;
+  - a double top (bottom) or a wedge can be in `price_action` as well: there it fires once its last swing is
+    confirmed, here only when a close breaks its line. Describe one pattern at two stages, never two that agree;
   - they are rare on one stock. The statistics are usually `insufficient`: give the n and say it is no evidence.
 - **Ex-dividend dates and macro events** (`dividends`, `macro_events`) are scheduled context:
   - they are context and not signals; say so;
@@ -207,7 +210,7 @@ ratings or overall bias, and it is not advice.
 | `--out` | folder | `./ta-output/<TICKER>_<as_of>/` | where `metrics.json` and `chart.html` go |
 | `--refresh` | flag | off | ignore the cache and fetch everything again |
 | `--history-start` | `YYYY-MM-DD` | IPO date | ignore the symbol's history before this date (e.g. a pre-merger SPAC shell) |
-| `--contract` | file path | off | also write the ta-3.5 contract for another tool (both horizons; see below) |
+| `--contract` | file path | off | also write the ta-3.6 contract for another tool (both horizons; see below) |
 | `FMP_BASE_URL` | URL | unset (official FMP) | only for a third-party proxy |
 | `FMP_TLS_VERIFY` | `0` / `1` | `1` | `0` only per process, only for a proxy; ignored for the official host |
 | `FMP_CACHE_DIR` | folder | `~/.cache/fmp-technical` | response cache (never contains the key) |
@@ -216,16 +219,16 @@ ratings or overall bias, and it is not advice.
 All analysis thresholds live in `scripts/config.py`, and each run records them in
 `meta.config_snapshot`.
 
-## Contract for other tools (ta-3.5)
+## Contract for other tools (ta-3.6)
 
-Tools that build on this skill (a decision engine, a screener) read the **ta-3.5 contract**, not
+Tools that build on this skill (a decision engine, a screener) read the **ta-3.6 contract**, not
 `metrics.json`, whose layout is internal and may change.
 - `python scripts/analyze.py TICKER --contract out.json` writes it: the requested horizon runs as usual and
   the other one runs from the same-day cache, so it costs no extra API calls.
 - `python scripts/contract.py SWING/metrics.json POSITION/metrics.json [-o out.json]` builds it from two saved
   runs of the same ticker and day. Give each run its own `--out`: by default both horizons write to the same
   folder.
-- `contracts/ta-3.5.schema.json` describes every field. Horizon-independent blocks (data quality, market,
+- `contracts/ta-3.6.schema.json` describes every field. Horizon-independent blocks (data quality, market,
   earnings, dividend, macro, extended hours, volatility, extension, trend, regime, RS, flow, weekly,
   price-action context) sit at the top; the conflicts, zones (`low` / `high`), `price_location`, scenarios, reference stops,
   earnings, the ex-dividend date and macro events inside the horizon, Fibonacci, and signal and pattern
@@ -312,6 +315,9 @@ Tools that build on this skill (a decision engine, a screener) read the **ta-3.5
   - per horizon, `chart_patterns`: `forming` (head and shoulders, triangles and flags waiting for their break,
     with the `trigger`, `target` and `invalidation` of each side), `recent` (the breaks of the last 60 bars and
     their `status`) and `active` (the statistics of the fresh ones). They are not in `patterns` or `signals`.
+- 3.6 adds no field and changes no reading: `chart_patterns` finds more kinds (`double_top`, `double_bottom`,
+  `triple_top`, `triple_bottom`, `rectangle`, `rising_wedge`, `falling_wedge`, `cup_handle`), so `kind`, `id` and the
+  `points` labels take new values.
 - It selects facts and judges nothing; position sizing is left to the caller. Fields are only ever added
   within a major version; renaming or removing one means a new major version, and `tests/test_contract.py` checks the
   output against the schema.

@@ -296,7 +296,8 @@
       <tbody>${rows.map(r => row(...r)).join("")}</tbody></table></div><p class="ta-small">${esc(t("fib_note"))}</p>`;
   }
 
-  // classic patterns: a name with its variant; one line on where it stands
+  // classic patterns: those named under the drawing; a name with its variant; one line on where it stands
+  const CP_BELOW = new Set(["hs_bottom", "double_bottom", "triple_bottom", "falling_wedge", "bear_flag", "cup_handle"]);
   const cpName = q => q.kind === "triangle" ? tv("cpv_", q.variant) : tv("cpk_", q.kind);
   function cpTitle(q) {
     if (!q.status) return `${cpName(q)} · ${t("cp_forming")} · ` + q.sides.map(s => t("cp_trigger", s.bias > 0, fmtPx(s.trigger))).join(t("sep"));
@@ -722,8 +723,8 @@
       }
     }
 
-    // classic patterns: the swings (a flag's pole) thin, the neckline / sides / channel solid up to the break, where an
-    // arrow points the way it broke; finished ones are paler than those forming or still open
+    // classic patterns: the swings (a flag's pole, a cup's bowl) thin, the neckline / sides / channel / rim solid up to the
+    // break, where an arrow points the way it broke; finished ones are paler than those forming or still open
     const live = q => !q.status || q.status === "open";
     const cps = prep.cps.filter(q => on(q.older ? "patterns_old" : "patterns") && xOf(q.segs[0][1][0]) >= 0 && xOf(q.pts[0][0]) <= PW);
     for (const q of cps) {
@@ -737,11 +738,11 @@
         if (inMain(b.c)) labels += `<path d="M${xb.toFixed(1)},${yb.toFixed(1)}l5,${dy}h-10z" fill="var(${up ? "--up" : "--down"})" stroke="var(--card)" opacity="${op}"><title>${esc(tip)}</title></path>`;
       }
     }
-    // their names, the latest pattern first: over the pattern, or under it for bottoms and bear flags. A name steps away
+    // their names, the latest pattern first: over the pattern, or under it when its weight is there (CP_BELOW). A name steps away
     // from the labels already placed, or back over the pattern at the edge of the panel; one without room is left out
     // (the card lists every pattern)
     for (const q of [...cps].reverse()) {
-      const below = q.kind === "hs_bottom" || q.kind === "bear_flag";
+      const below = CP_BELOW.has(q.kind);
       const ext = [...q.pts, ...q.segs.flat()].reduce((a, c) => (below ? c[1] < a[1] : c[1] > a[1]) ? c : a);
       const name = cpName(q), w = measure(name, 11, 650);
       const tx = Math.max(w / 2 + 2, Math.min(CW - w / 2 - 2, xOf(ext[0])));

@@ -326,23 +326,34 @@ CS_STAR_BODY = 0.3                # star: middle body <= this share of the first
 CS_SOLDIER_SHADOW = 0.25          # three soldiers / crows: closing shadow <= this share of the range
 
 # ---------------------------------------------------------------------------- classic chart patterns (chart_patterns.py, chart 1)
-# Head and shoulders, triangles and flags as Edwards & Magee and Murphy describe them; references/patterns.md has the rules.
+# Head and shoulders, double and triple tops and bottoms, triangles, rectangles, wedges and flags as Edwards & Magee and Murphy
+# describe them, the cup with handle as O'Neil does; references/patterns.md has the rules.
 CP_SWING_ATRS = (1.5, 3.0)        # ZigZag sizes the swings of a pattern come from: small and large patterns
-CP_MIN_BARS, CP_MAX_BARS = 20, 126   # bars from the first to the last swing of a head and shoulders or a triangle (1-6 months)
-CP_MIN_HEIGHT_ATR = 3.0           # head to neckline / base of the triangle: at least this many ATRs
+CP_MIN_BARS, CP_MAX_BARS = 20, 126   # bars from the first to the last swing of a pattern (1-6 months; flags and cups have their own)
+CP_MIN_HEIGHT_ATR = 3.0           # head to neckline / base of the triangle / range of the rectangle ...: at least this many ATRs
 CP_BREAK_ATR = 0.25               # a close this many ATRs beyond the pattern's line breaks it (like a trendline)
 CP_HEAD_ATR = 0.5                 # the head stands out from both shoulders by at least this many ATRs
 CP_SHOULDER_TOL = 1.0 / 3.0       # the shoulders, and the two neckline points, differ by at most this share of the height,
                                   # and each shoulder stands at least this share of it from the neckline
 CP_SIDE_RATIO = 3.0               # head to one shoulder takes at most this many times the bars of the other side
-CP_FLAT_ATR = 0.5                 # a triangle side whose two swings are within this many ATRs is flat
-CP_NARROW = 0.75                  # a triangle's width at its last swing is at most this share of its base
+CP_LEVEL_TOL = 0.2                # swings on one level (the tops of a double or triple top, each side of a rectangle, a cup's rims)
+                                  # differ by at most this share of the pattern's height
+CP_PRIOR_MOVE = 1.0 / 3.0         # price comes into a double or triple top from at least this share of its height beyond the neckline
+CP_FLAT_ATR = 0.5                 # a triangle side whose two swings are within this many ATRs is flat; the middle one of a wedge's
+                                  # three swings on a side is within this many ATRs of the line through the other two
+CP_NARROW = 0.75                  # a triangle's or wedge's width at its last swing is at most this share of its base
 CP_FIRST_LEG = 0.5                # the second leg of a triangle gives back at least this share of the first: otherwise the
                                   # first leg is the trend into a small pause, not a side of the triangle
 CP_POLE_ATR, CP_POLE_BARS = 4.0, 10   # a flag's pole: at least this many ATRs within this many bars
 CP_FLAG_MIN_BARS, CP_FLAG_MAX_BARS = 5, 15   # bars in the flag
 CP_FLAG_RETRACE = 0.5             # ... which gives back at most this share of the pole
 CP_FLAG_SLOPE_ATR = 0.05          # ... and drifts at most this many ATRs a bar with the pole (flat, or against it)
+CP_CUP_MIN_BARS, CP_CUP_MAX_BARS = 30, 252   # bars from rim to rim of a cup (six weeks to a year)
+CP_CUP_LOW_SHARE = 0.5            # ... whose closes are in its lower half at least this often: a bowl, not a spike down and back
+CP_CUP_RETRACE = 2.0 / 3.0        # ... and which gives back at most this share of the advance into its left rim, measured from the
+CP_CUP_TREND_BARS = 252           # ... lowest low of this many bars before it
+CP_HANDLE_MIN_BARS, CP_HANDLE_MAX_BARS = 5, 25   # bars in the handle
+CP_HANDLE_RETRACE = 0.5           # ... which gives back at most this share of the cup's height
 CP_RECENT_BARS = 60               # breaks this recent are listed with what came of them
 
 # ---------------------------------------------------------------------------- scenarios / risk

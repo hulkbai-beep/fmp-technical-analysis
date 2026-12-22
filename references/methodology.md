@@ -828,9 +828,10 @@ parameters (`PA_*`, `CS_*`, `CP_*` in config.py) and what the daily-bar approxim
   `zone_high`, `sources`); `at_level` is `null` when the key levels are unavailable. The zones are the
   horizon's key levels as of the last bar. It is a label only: the statistics stay those of the pattern
   wherever it formed, since a per-location record would need the levels as they stood on every past bar.
-- **Classic chart patterns** (`chart_patterns.py`): head and shoulders tops and bottoms, ascending, descending and
-  symmetrical triangles, and bull and bear flags. Six rules (`cp_*`), each with a line, a break, a measured
-  target and a price that voids it. What each choice rests on:
+- **Classic chart patterns** (`chart_patterns.py`): head and shoulders, double and triple tops and bottoms, ascending,
+  descending and symmetrical triangles, rectangles, rising and falling wedges, bull and bear flags and the cup with
+  handle. Fifteen rules (`cp_*`), each with a line, a break, a measured target and a price that voids it. What each
+  choice rests on:
   - **The swings are the skill's own** (`swings.zigzag`), at 1.5 and 3 ATR, so a shoulder is a swing in every other
     module too, and a small and a large pattern are both seen. A pattern is known only from the bar that confirms
     its last swing.
@@ -841,7 +842,20 @@ parameters (`PA_*`, `CS_*`, `CP_*` in config.py) and what the daily-bar approxim
     neckline, neither side more than 3 times the other, a head that is the extreme since as many bars before the
     pattern, a triangle that has narrowed to 75% of its base) turn "roughly symmetrical" and "converging" into
     numbers. They were set by looking at the charts of what the rules drew, not by the returns that followed.
-  - **The target** is Murphy's measuring technique: the height, the base or the pole projected from the break.
+    "The same level" (the tops of a double or triple, the sides of a rectangle, the rims of a cup) is 20% of the
+    pattern's height: the usual 3% of price can be most of a small pattern's height and is little of a large one's.
+  - **A reversal needs something to reverse** (Edwards and Magee): a double or triple top counts only when it is the
+    high since as many bars before it as it took and price came up into it from at least a third of its height below
+    the neckline. Without that move its swings are at most a rectangle, which can break both ways.
+  - **One name per structure.** The same swings often fit several definitions, so the rules have an order: head and
+    shoulders, triangle, triple, double, rectangle, wedge. A later pattern leaves its swings, or the side they would
+    break to, to an earlier one; a double top is over where the next swings make it a triple top, a head and
+    shoulders or a triangle.
+  - **The cup with handle** follows O'Neil: a rounded base after an advance and a short, shallow handle near its rim. Six
+    weeks to a year from rim to rim, at least half of the closes in the lower half (a bowl, not a spike down and
+    back), at most two thirds of the advance given back, a handle of one to five weeks in the cup's upper half.
+  - **The target** is Murphy's measuring technique: the height, the base, the range or the pole projected from the
+    break. A wedge has no height to project; the convention is a return to where it started.
   - **Statistics** start at the close of the breaking bar. The patterns are rare on one stock, so the sample label
     matters more than the figures.
 - **Statistics:** the same machinery as section 4 (`signal_stats.OutcomeCache`, `active_rows`): active
@@ -1058,7 +1072,7 @@ drop out.
     dot at each of their two points); the key-levels card lists them under the zones;
   - the Fibonacci leg (thin dotted line) with its retracements and extensions (dashed, from the leg's start;
     paler once reached), and their prices in the key-levels card;
-  - classic chart patterns: neckline, triangle sides or flag channel up to the break, with an arrow on the
+  - classic chart patterns: neckline, sides, flag channel or cup rim up to the break, with an arrow on the
     breaking bar; the ones that broke more than 60 bars ago start switched off. A card below lists them;
   - earnings dates (E) and ex-dividend dates (D) on the time axis, the next one dashed;
   - right of the last candle, a shaded area for the next h sessions (10 or 60) with the events scheduled in them:

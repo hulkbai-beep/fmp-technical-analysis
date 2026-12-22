@@ -359,7 +359,7 @@ These three libraries are context (`references/patterns.md`). Say so once.
      never as targets to aim for.
 2. **Candlestick patterns:** the most recent patterns (`candlesticks.recent`, up to 3) in one line.
    **Classic chart patterns** (`chart_patterns`): one line each.
-   - Every `forming` pattern: its name, the dates it spans, and for each side it can break to the trigger, the
+   - Every `forming` pattern: its name, the dates it spans, and for each side in `sides` the trigger, the
      measured target and the invalidation: "Symmetrical triangle forming (2026-08-03 to 2026-10-08): it breaks
      up on a close above 346.10 (measured target 372.40) and down on a close below 331.25 (305.80); it lapses
      after 9 more bars".
@@ -367,6 +367,9 @@ These three libraries are context (`references/patterns.md`). Say so once.
      on 2026-10-08, RVOL 1.6: open, measured target 318.70, a close above 371.20 voids it". `closed_back`
      set: add "closed back through the line on {closed_back}". `target_reached` and `failed` breaks are
      history: name them in a few words.
+   - A double top (bottom) or a wedge can be in `price_action` as well. There it fires once its last swing is
+     confirmed; here it waits for the close that breaks its line. Write it up as one pattern at two stages, never as
+     two patterns that confirm each other.
    - Neither: "No classic chart pattern is forming or broke in the last 60 bars."
    - The measured target is the textbook projection of the pattern's height, not a forecast and not a target
      to aim for. A low `break_rvol` may be mentioned (the classic texts want volume on a break); no rule

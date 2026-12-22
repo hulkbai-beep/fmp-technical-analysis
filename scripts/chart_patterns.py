@@ -1,16 +1,18 @@
 """
-Classic chart patterns on daily bars: head-and-shoulders tops and bottoms, triangles (ascending,
-descending, symmetrical) and bull / bear flags, as Edwards & Magee and Murphy describe them.
+Classic chart patterns on daily bars: head-and-shoulders, double and triple tops and bottoms, triangles
+(ascending, descending, symmetrical), rectangles, rising and falling wedges and bull / bear flags, as
+Edwards & Magee and Murphy describe them, and O'Neil's cup with handle.
 
 Each pattern is a fixed rule (references/patterns.md) with a line, a break, a measured target and a
-price that voids it. Head-and-shoulders and triangles are built from the ATR ZigZag swings every other
-module uses (swings.zigzag), flags from a sharp move and the small channel after it. A pattern counts
+price that voids it. They are built from the ATR ZigZag swings every other module uses (swings.zigzag),
+except flags (a sharp move and the small channel after it) and the handle of a cup. A pattern counts
 only once a close breaks its line; those breaks are measured with the same forward-return statistics
 as signal_stats, so a pattern without an edge on this stock is visible as such, and a rare one says so.
 
 Causal: a swing is used from its confirming bar on, and a break at bar t uses bars <= t only.
 The patterns are context, reported next to the other readings: they enter no zone, conflict, scenario,
-stop or target. Wedges, double tops / bottoms, trading ranges and their breakouts are in price_action.py.
+stop or target. price_action.py reads double tops / bottoms, wedges and trading ranges as Brooks does, from
+the bar that confirms the last swing; here they wait for the close that breaks their line.
 """
 from __future__ import annotations
 
@@ -37,6 +39,40 @@ _TRI = (f"two swing highs and two swing lows in turn ({_ZZ}) over {_SPAN} whose 
         f"the base (the width at the second swing) is at least {C.CP_MIN_HEIGHT_ATR:g} x ATR14, the width at the last "
         f"swing at most {C.CP_NARROW:.0%} of it, and the second leg gives back at least {C.CP_FIRST_LEG:.0%} of the "
         f"first. It triggers on a close {_TOL:g} x ATR14 {{a}} line, before the lines meet")
+_NECK = (f"in as many bars before the pattern as it took, price was never {{c}} the {{x}} {{t}} and traded at least "
+         f"{C.CP_PRIOR_MOVE:.0%} of the height {{d}} the neckline. It triggers on a close {_TOL:g} x ATR14 {{d}} the "
+         f"neckline")
+_DOUBLE = (f"two swing {{t}}s and the {{b}} between them ({_ZZ}) over {_SPAN}; the height, from the neckline at the "
+           f"{{b}} to the {{x}} {{t}}, is at least {C.CP_MIN_HEIGHT_ATR:g} x ATR14; the {{t}}s are within "
+           f"{C.CP_LEVEL_TOL:.0%} of the height of each other; " + _NECK)
+_TRIPLE = (f"three swing {{t}}s and the two {{b}}s between them ({_ZZ}) over {_SPAN}, not a head and shoulders; the "
+           f"height, from the neckline at the {{y}} {{b}} to the {{x}} {{t}}, is at least {C.CP_MIN_HEIGHT_ATR:g} x "
+           f"ATR14; the {{t}}s are within {C.CP_LEVEL_TOL:.0%} of the height of each other, the {{b}}s within "
+           f"{C.CP_SHOULDER_TOL:.0%}; neither gap between {{t}}s takes more than {C.CP_SIDE_RATIO:g} x the bars of the "
+           f"other; " + _NECK)
+_RECT = (f"two swing highs and two swing lows in turn ({_ZZ}) over {_SPAN}; the height, from the lower low to the "
+         f"higher high, is at least {C.CP_MIN_HEIGHT_ATR:g} x ATR14; the highs are within {C.CP_LEVEL_TOL:.0%} of the "
+         f"height of each other, and so are the lows; no close has left the range by the time the last swing is "
+         f"confirmed. It triggers on a close {_TOL:g} x ATR14 {{a}}, unless another pattern made of at least three of "
+         f"its swings waits to break that way (a double {{r}}, say): then the break is that pattern's")
+_WEDGE = (f"five swings in turn ({_ZZ}) over {_SPAN}, each high and each low {{h}} than the one before, whose lines "
+          f"converge: from its first swing to its last each line moves more than {C.CP_FLAT_ATR:g} x ATR14, and the "
+          f"middle swing of the side with three is within {C.CP_FLAT_ATR:g} x ATR14 of its line; no close has left the "
+          f"lines by the time the last swing is confirmed; the width at the second swing is at least "
+          f"{C.CP_MIN_HEIGHT_ATR:g} x ATR14, at the last swing at most {C.CP_NARROW:.0%} of that. It triggers on a close "
+          f"{_TOL:g} x ATR14 {{a}} line, before the lines meet, unless a triangle or rectangle made of at least three of "
+          f"its swings waits for its own break")
+_CUP = (f"a left rim (a swing high, {C.CP_SWING_ATRS[0]:g} x ATR14 ZigZag) and a right rim (a high the "
+        f"{C.CP_HANDLE_MIN_BARS} bars on either side do not pass) {C.CP_CUP_MIN_BARS}-{C.CP_CUP_MAX_BARS} bars apart, "
+        f"with every high between them below the right rim and, until {C.CP_HANDLE_MIN_BARS} bars before it, below the "
+        f"left one; the height, from the right rim to the low between them, is at least {C.CP_MIN_HEIGHT_ATR:g} x "
+        f"ATR14; the rims are within {C.CP_LEVEL_TOL:.0%} of the height of each other; "
+        f"neither side of the low takes more than {C.CP_SIDE_RATIO:g} x the bars of the other, and at least "
+        f"{C.CP_CUP_LOW_SHARE:.0%} of the closes are in the cup's lower half; no high in as many bars before the cup as "
+        f"it took is above the left rim, and the cup gives back at most {C.CP_CUP_RETRACE:.0%} of the advance to it from "
+        f"the lowest low of the {C.CP_CUP_TREND_BARS} bars before. Then a handle of {C.CP_HANDLE_MIN_BARS}-"
+        f"{C.CP_HANDLE_MAX_BARS} bars whose closes give back at most {C.CP_HANDLE_RETRACE:.0%} of the height. It "
+        f"triggers on a close {_TOL:g} x ATR14 above the right rim")
 _FLAG = (f"a pole of at least {C.CP_POLE_ATR:g} x ATR14 within {C.CP_POLE_BARS} bars to a new {{a}}, then "
          f"{C.CP_FLAG_MIN_BARS}-{C.CP_FLAG_MAX_BARS} bars in a small channel that is flat or slopes against the pole and "
          f"gives back at most {C.CP_FLAG_RETRACE:.0%} of it. It triggers on a close {_TOL:g} x ATR14 beyond the "
@@ -53,6 +89,23 @@ SIGNALS = [
      "rule": _TRI.format(a="below the lower")},
     {"id": "cp_bull_flag", "name": "Bull flag", "bias": +1, "rule": _FLAG.format(a="high")},
     {"id": "cp_bear_flag", "name": "Bear flag", "bias": -1, "rule": _FLAG.format(a="low")},
+    {"id": "cp_double_top", "name": "Double top, neckline broken", "bias": -1,
+     "rule": _DOUBLE.format(t="top", b="trough", x="higher", c="above", d="below")},
+    {"id": "cp_double_bottom", "name": "Double bottom, neckline broken", "bias": +1,
+     "rule": _DOUBLE.format(t="bottom", b="peak", x="lower", c="below", d="above")},
+    {"id": "cp_triple_top", "name": "Triple top", "bias": -1,
+     "rule": _TRIPLE.format(t="top", b="trough", x="highest", y="lower", c="above", d="below")},
+    {"id": "cp_triple_bottom", "name": "Triple bottom", "bias": +1,
+     "rule": _TRIPLE.format(t="bottom", b="peak", x="lowest", y="higher", c="below", d="above")},
+    {"id": "cp_rectangle_up", "name": "Rectangle broken upward", "bias": +1,
+     "rule": _RECT.format(a="above the higher high", r="bottom")},
+    {"id": "cp_rectangle_down", "name": "Rectangle broken downward", "bias": -1,
+     "rule": _RECT.format(a="below the lower low", r="top")},
+    {"id": "cp_rising_wedge", "name": "Rising wedge", "bias": -1,
+     "rule": _WEDGE.format(h="higher", a="below the lower")},
+    {"id": "cp_falling_wedge", "name": "Falling wedge", "bias": +1,
+     "rule": _WEDGE.format(h="lower", a="above the upper")},
+    {"id": "cp_cup_handle", "name": "Cup with handle", "bias": +1, "rule": _CUP},
 ]
 for _s in SIGNALS:
     _s["regime"] = "current_side"
@@ -60,15 +113,24 @@ SIGNAL_IDS = [s["id"] for s in SIGNALS]
 _BY_ID = {s["id"]: s for s in SIGNALS}
 
 TARGET_RULE = ("target = the pattern's height projected from its line at the break: head to neckline for a head and "
-               "shoulders, the base for a triangle, the pole for a flag. It is the textbook measure, not a forecast")
-FORMING_RULE = (f"a pattern is forming once its last swing is confirmed (a flag: after {C.CP_FLAG_MIN_BARS} bars). "
-                f"trigger is the close that would break it on the next bar, at today's ATR14. Before the break it lapses "
-                f"when it has waited as long as it took to form (a flag: {C.CP_FLAG_MAX_BARS} bars); a head and shoulders "
-                f"also when a close passes its invalidation, a triangle when its lines meet, a flag when it gives back "
-                f"more than {C.CP_FLAG_RETRACE:.0%} of its pole or trades beyond the pole's end")
+               "shoulders, the highest top (lowest bottom) to the neckline for a double or triple top (bottom), the "
+               "base for a triangle, the range for a rectangle, the pole for a flag, the right rim to the low for a "
+               "cup; a wedge's target is where it started, its first swing on the side it breaks to. It is the "
+               "textbook measure, not a forecast")
+FORMING_RULE = (f"a pattern is forming once its last swing is confirmed (a flag, or the handle of a cup: after "
+                f"{C.CP_FLAG_MIN_BARS} bars). trigger is the close that would break it on the next bar, at today's "
+                f"ATR14. Before the break it lapses when it has waited as long as it took to form (a flag: "
+                f"{C.CP_FLAG_MAX_BARS} bars, a handle: {C.CP_HANDLE_MAX_BARS}); a head and shoulders and a double or "
+                f"triple top or bottom also when a close passes the invalidation, a triangle and a wedge when their "
+                f"lines meet, a wedge when a close breaks its other line, a flag when it gives back more than "
+                f"{C.CP_FLAG_RETRACE:.0%} of its pole or trades beyond the pole's end, a cup when a close gives back more "
+                f"than {C.CP_HANDLE_RETRACE:.0%} of its height. A double top or bottom ends where a triple, a head and "
+                f"shoulders or a triangle grows out of it, a rectangle or a wedge where another pattern made of its "
+                f"swings breaks")
 STATUS_RULE = ("after a break: target_reached once a bar trades at the target, failed once a close passes the "
-               "invalidation (the right shoulder, the triangle's last swing on the other side, the flag's far "
-               "extreme), whichever came first, else open; closed_back is the first close back through line_price, "
+               "invalidation (the right shoulder, the highest top or lowest bottom of a double or triple, the last "
+               "swing on the other side of a triangle or rectangle, the far extreme of a flag or wedge, the handle's "
+               "low), whichever came first, else open; closed_back is the first close back through line_price, "
                f"the line's price at the break, by more than {_TOL:g} x ATR14 (a pullback to the line is normal)")
 
 
@@ -87,25 +149,76 @@ def _at(line: tuple[float, float], i: int) -> float:
 
 
 # ---------------------------------------------------------------------------- detection
-def _watch(p: dict, close: np.ndarray, atr: np.ndarray, last: int) -> dict:
-    """Follow a pattern from the bar it is known on (p["known"]) to the first break, the first close past its
-    invalidation or its last bar p["until"]; `last` is the last bar of the data. sides: {+1 / -1: (line,
-    invalidation)}; a pattern that can break both ways (a triangle) is only voided by time."""
-    p.update(break_i=None, side=None, void_i=None)
+def _watch(p: dict, close: np.ndarray, atr: np.ndarray, last: int, rivals: list[dict] = ()) -> dict:
+    """Follow a pattern from the bar it is known on (p["known"]) to the first break, the first close that voids it or its
+    last bar p["until"]; `last` is the last bar of the data. sides: {+1 / -1: (line, invalidation)}. A close past the
+    invalidation voids a pattern with one side (a wedge: a close beyond its other line, p["other"]); one that can break
+    both ways (a triangle, a rectangle) is only voided by time. rivals: other patterns made of the same swings: the
+    break of one ends p, and a side one of them waits on is not p's."""
+    p.update(break_i=None, side=None, void_i=None, rivals=list(rivals))
+    rival_broke = lambda t: any(q["break_i"] is not None and q["break_i"] <= t for q in rivals)   # noqa: E731
     for t in range(p["known"], min(p["until"], last) + 1):
         tol = _TOL * atr[t]
         if not (np.isfinite(tol) and np.isfinite(close[t])):
             continue
-        for s, (line, _) in p["sides"].items():
-            if s * (close[t] - _at(line, t)) > tol:
-                p.update(break_i=t, side=s)
-                return p
-        if len(p["sides"]) == 1:
-            (s, (_, stop)), = p["sides"].items()
-            if s * (close[t] - stop) < 0:
-                p["void_i"] = t
-                return p
+        beyond = [s for s, (line, _) in p["sides"].items() if s * (close[t] - _at(line, t)) > tol]
+        listed = max(t - 1, p["known"])                      # a side is p's if it was at the close before
+        if beyond and not rival_broke(listed) and beyond[0] in _open_sides(p, listed):
+            p.update(break_i=t, side=beyond[0])
+            return p
+        if beyond or rival_broke(t) or _voided(p, close[t], t, tol):
+            p["void_i"] = t
+            return p
     return p
+
+
+def _voided(p: dict, close: float, t: int, tol: float) -> bool:
+    """Whether the close of bar t voids a pattern that can break one way only."""
+    if len(p["sides"]) > 1:
+        return False
+    (s, (_, stop)), = p["sides"].items()
+    return s * (close - _at(p["other"], t)) < -tol if "other" in p else s * (close - stop) < 0
+
+
+def _waits(q: dict, t: int) -> bool:
+    """Whether q is known at bar t, has neither broken nor been voided by then, and can still break on a later bar."""
+    return q["known"] <= t < q["until"] and all(q[k] is None or q[k] > t for k in ("break_i", "void_i"))
+
+
+def _open_sides(q: dict, t: int) -> list[int]:
+    """The sides q can break to after bar t: all but those a rival waits on."""
+    return [s for s in q["sides"] if not any(s in o["sides"] and _waits(o, t) for o in q.get("rivals", ()))]
+
+
+def _end(q: dict) -> int:
+    """The bar q broke or was voided on, else the first bar it can no longer break on."""
+    return next((q[k] for k in ("break_i", "void_i") if q[k] is not None), q["until"] + 1)
+
+
+def _stop(q: dict, t: int) -> None:
+    """q is over at bar t if it still waits then: a larger pattern has grown out of it."""
+    if _waits(q, t):
+        q.update(break_i=None, side=None, void_i=t)
+
+
+def _swings(q: dict) -> set[int]:
+    return {i for _, i, _ in q["points"]}
+
+
+def _sharing(q: dict, others: list[dict]) -> list[dict]:
+    """The patterns of `others` made of at least three of q's swings."""
+    return [o for o in others if len(_swings(o) & _swings(q)) >= 3]
+
+
+def _inside(close: np.ndarray, first: int, known: int, upper: tuple, lower: tuple, tol: float) -> bool:
+    """Whether no close from bar `first` until bar `known` is more than tol beyond either line."""
+    x, c = np.arange(first, known), close[first:known]
+    return not ((c > _at(upper, x) + tol).any() or (c < _at(lower, x) - tol).any())
+
+
+def _meet(upper: tuple, lower: tuple) -> int:
+    """The last bar before two converging lines meet."""
+    return int(np.ceil((lower[0] - upper[0]) / (upper[1] - lower[1]))) - 1
 
 
 def head_shoulders(piv: list[tuple], high: np.ndarray, low: np.ndarray, close: np.ndarray,
@@ -164,16 +277,168 @@ def triangles(piv: list[tuple], close: np.ndarray, atr: np.ndarray, hs: list[dic
         legs = [abs(q[2] - p[2]) for p, q in zip(four, four[1:])]
         if base < C.CP_MIN_HEIGHT_ATR * a or not 0 < end <= C.CP_NARROW * base or legs[1] < C.CP_FIRST_LEG * legs[0]:
             continue
-        x = np.arange(first, known)
-        inside = close[first:known]
-        if (inside > _at(upper, x) + _TOL * a).any() or (inside < _at(lower, x) - _TOL * a).any():
+        if not _inside(close, first, known, upper, lower, _TOL * a):
             continue
-        apex = int(np.ceil((lower[0] - upper[0]) / (upper[1] - lower[1]))) - 1   # the last bar before the lines meet
         out.append(_watch({
-            "kind": "triangle", "variant": variant, "known": known, "until": min(apex, known + span),
+            "kind": "triangle", "variant": variant, "known": known, "until": min(_meet(upper, lower), known + span),
             "points": [("high" if p[1] > 0 else "low", *p[::2]) for p in four], "height": base,
             "sides": {+1: (upper, l2[2]), -1: (lower, h2[2])}}, close, atr, len(close) - 1))
     return out
+
+
+def _top(sw: list[tuple], high: np.ndarray, low: np.ndarray, atr: np.ndarray) -> dict | None:
+    """The double (three swings) or triple (five) top or bottom these ZigZag swings make, or None."""
+    s, known, first = sw[-1][1], sw[-1][3], sw[0][0]         # s = +1 for tops, -1 for bottoms
+    a, span = atr[known], sw[-1][0] - first
+    if not np.isfinite(a) or not C.CP_MIN_BARS <= span <= C.CP_MAX_BARS:
+        return None
+    tops, necks = [s * p[2] for p in sw[::2]], [s * p[2] for p in sw[1::2]]
+    peak, neck = max(tops), min(necks)
+    height, gaps = peak - neck, [q[0] - p[0] for p, q in zip(sw[::2], sw[2::2])]
+    before = slice(max(0, first - span), first)
+    ahead, behind = (high[before], low[before]) if s > 0 else (-low[before], -high[before])
+    if (height < C.CP_MIN_HEIGHT_ATR * a or peak - min(tops) > C.CP_LEVEL_TOL * height
+            or max(necks) - neck > C.CP_SHOULDER_TOL * height or max(gaps) > C.CP_SIDE_RATIO * min(gaps)
+            or (ahead > peak).any() or not (behind <= neck - C.CP_PRIOR_MOVE * height).any()):
+        return None
+    word = "top" if s > 0 else "bottom"
+    return {"kind": f"{'double' if len(tops) == 2 else 'triple'}_{word}", "variant": None,
+            "known": known, "until": known + span,
+            "points": [(f"{'neck' if j % 2 else word}_{j // 2 + 1}", *p[::2]) for j, p in enumerate(sw)],
+            "height": height, "sides": {-s: ((s * neck, 0.0), s * peak)}}
+
+
+def tops_bottoms(piv: list[tuple], high: np.ndarray, low: np.ndarray, close: np.ndarray, atr: np.ndarray,
+                 found: list[dict] = ()) -> list[dict]:
+    """Double and triple tops, and bottoms as their mirror image, from ZigZag pivots. The swings made while one waits for
+    its break start no other on that side, except that a double top may grow into a triple top. found: the patterns found
+    before (head-and-shoulders, triangles, the tops and bottoms of the other ZigZag size): the swings of a larger one are
+    that pattern, and a double top is over where a larger one grows out of it."""
+    out: list[dict] = []
+    for k in range(2, len(piv)):
+        s, known = piv[k][1], piv[k][3]
+        waiting = [o for o in out if -s in o["sides"] and _end(o) > piv[k][0]]
+        for m in (5, 3):                                     # swings: a triple before a double
+            q = _top(piv[k - m + 1:k + 1], high, low, atr) if k >= m - 1 else None
+            if q is None or any(not _swings(o) < _swings(q) for o in waiting):
+                continue
+            larger = [o for o in found if o["kind"] != q["kind"] and _swings(q) <= _swings(o)]
+            if any(o["known"] <= known for o in larger):
+                continue
+            for o in (*found, *out):
+                if o["kind"].startswith("double") and _swings(o) < _swings(q):
+                    _stop(o, known)
+            out.append(_watch(q, close, atr, len(close) - 1))
+            for o in larger:
+                _stop(q, o["known"])
+            break
+    return out
+
+
+def rectangles(piv: list[tuple], close: np.ndarray, atr: np.ndarray, others: list[dict] = ()) -> list[dict]:
+    """Rectangles from ZigZag pivots, one at a time. others: the patterns found before; those made of the same swings
+    come first (_watch): a range that breaks against the move into it is a double or triple top or bottom."""
+    out: list[dict] = []
+    for k in range(3, len(piv)):
+        four = piv[k - 3:k + 1]
+        known, first, last = four[3][3], four[0][0], four[3][0]
+        a, span = atr[known], last - first
+        if not np.isfinite(a) or not C.CP_MIN_BARS <= span <= C.CP_MAX_BARS or (out and _end(out[-1]) > last):
+            continue
+        highs, lows = ([p[2] for p in four if p[1] == s] for s in (+1, -1))
+        upper, lower = (max(highs), 0.0), (min(lows), 0.0)
+        height = upper[0] - lower[0]
+        if (height < C.CP_MIN_HEIGHT_ATR * a
+                or max(upper[0] - min(highs), max(lows) - lower[0]) > C.CP_LEVEL_TOL * height
+                or not _inside(close, first, known, upper, lower, _TOL * a)):
+            continue
+        q = {"kind": "rectangle", "variant": None, "known": known, "until": known + span,
+             "points": [("high" if p[1] > 0 else "low", *p[::2]) for p in four], "height": height,
+             "sides": {+1: (upper, lows[-1]), -1: (lower, highs[-1])}}
+        out.append(_watch(q, close, atr, len(close) - 1, _sharing(q, others)))
+    return out
+
+
+def wedges(piv: list[tuple], high: np.ndarray, low: np.ndarray, close: np.ndarray, atr: np.ndarray,
+           others: list[dict] = ()) -> list[dict]:
+    """Rising and falling wedges from ZigZag pivots, one at a time. others: the patterns found before; a triangle or a
+    rectangle made of the same swings comes first (_watch)."""
+    out: list[dict] = []
+    for k in range(4, len(piv)):
+        five = piv[k - 4:k + 1]
+        known, first, last = five[4][3], five[0][0], five[4][0]
+        a, span = atr[known], last - first
+        if not np.isfinite(a) or not C.CP_MIN_BARS <= span <= C.CP_MAX_BARS or (out and _end(out[-1]) > last):
+            continue
+        pts = {s: [(p[0], p[2]) for p in five if p[1] == s] for s in (+1, -1)}
+        line = {s: _line(pts[s][0], pts[s][-1]) for s in pts}
+        up, flat = 1 if line[+1][1] > 0 else -1, C.CP_FLAT_ATR * a      # up: +1 rising, -1 falling
+        base, end = (_at(line[+1], i) - _at(line[-1], i) for i in (five[1][0], last))
+        if (any(up * (q[1] - p[1]) <= 0 for v in pts.values() for p, q in zip(v, v[1:]))
+                or any(up * (v[-1][1] - v[0][1]) <= flat for v in pts.values())
+                or any(abs(px - _at(line[s], i)) > flat for s, v in pts.items() for i, px in v)
+                or base < C.CP_MIN_HEIGHT_ATR * a or not 0 < end <= C.CP_NARROW * base
+                or not _inside(close, first, known, line[+1], line[-1], _TOL * a)):
+            continue
+        q = {"kind": "rising_wedge" if up > 0 else "falling_wedge", "variant": None, "known": known,
+             "until": min(_meet(line[+1], line[-1]), known + span),
+             "points": [("high" if p[1] > 0 else "low", *p[::2]) for p in five], "height": base,
+             "sides": {-up: (line[-up], None)}, "other": line[up], "target": pts[-up][0][1]}
+        same = [o for o in _sharing(q, others) if o["kind"] in ("triangle", "rectangle")]
+        out.append(_watch(q, close, atr, len(close) - 1, same))
+        until = min(_end(q), len(close))                     # it may move on inside its lines before it breaks
+        q["sides"] = {-up: (line[-up], float(high[first:until].max() if up > 0 else low[first:until].min()))}
+    return out
+
+
+def cups(piv: list[tuple], high: np.ndarray, low: np.ndarray, close: np.ndarray, atr: np.ndarray) -> list[dict]:
+    """Cups with handles, one at a time; piv: the small ZigZag swings, whose highs are the left rims."""
+    out, n, m = [], len(close), C.CP_HANDLE_MIN_BARS
+    tops = [(p[0], p[3]) for p in piv if p[1] > 0]
+    for r in range(C.CP_CUP_MIN_BARS, n - m):
+        rim = high[r]
+        if (not np.isfinite(atr[r]) or not (high[r - m:r] < rim).all() or (high[r + 1:r + m + 1] > rim).any()
+                or (out and _end(out[-1]) > r)):
+            continue
+        found = None
+        for left, confirmed in tops:                         # the widest cup
+            if left <= r - C.CP_CUP_MIN_BARS and confirmed <= r and left >= r - C.CP_CUP_MAX_BARS:
+                found = _cup(high, low, close, atr[r], left, r)
+                if found:
+                    break
+        if found is None:
+            continue
+        bottom, height = found
+        floor = rim - C.CP_HANDLE_RETRACE * height
+        if (close[r + 1:r + m + 1] < floor).any():
+            continue
+        q = _watch({
+            "kind": "cup_handle", "variant": None, "known": r + m, "until": r + C.CP_HANDLE_MAX_BARS + 1,
+            "points": [("left_rim", left, high[left]), ("cup_low", bottom, low[bottom]), ("right_rim", r, rim)],
+            "height": height, "sides": {+1: ((rim, 0.0), floor)}}, close, atr, n - 1)
+        end = min(_end(q), n) - 1                            # the handle's last bar; its low is the invalidation
+        h = r + 1 + int(np.argmin(low[r + 1:end + 1]))
+        q["points"].append(("handle_low", h, low[h]))
+        q.update(handle=(r + 1, end), sides={+1: ((rim, 0.0), float(low[h]))})
+        out.append(q)
+    return out
+
+
+def _cup(high: np.ndarray, low: np.ndarray, close: np.ndarray, atr: float, left: int, right: int) -> tuple | None:
+    """(bar of the low, height) of the cup between two rims, or None when it is none."""
+    between = slice(left + 1, right)                         # price may pass the left rim on its last bars up to the right one
+    if high[between].max() >= high[right] or high[left + 1:right - C.CP_HANDLE_MIN_BARS].max() >= high[left]:
+        return None
+    bottom = left + 1 + int(np.argmin(low[between]))
+    height, sides = high[right] - low[bottom], (bottom - left, right - bottom)
+    before = slice(max(0, 2 * left - right), left)
+    advance = high[left] - low[max(0, left - C.CP_CUP_TREND_BARS):left + 1].min()
+    if (height < C.CP_MIN_HEIGHT_ATR * atr or abs(high[left] - high[right]) > C.CP_LEVEL_TOL * height
+            or max(sides) > C.CP_SIDE_RATIO * min(sides) or (high[before] > high[left]).any()
+            or height > C.CP_CUP_RETRACE * advance
+            or (close[left:right + 1] <= low[bottom] + height / 2).mean() < C.CP_CUP_LOW_SHARE):
+        return None
+    return bottom, float(height)
 
 
 def flags(high: np.ndarray, low: np.ndarray, close: np.ndarray, atr: np.ndarray) -> list[dict]:
@@ -232,16 +497,27 @@ def find(bars: pd.DataFrame, ind: pd.DataFrame) -> list[dict]:
     same swings found at both ZigZag sizes are one pattern, known when the smaller size confirms them."""
     h, l, c = (bars[k].to_numpy(dtype=float) for k in ("high", "low", "close"))
     atr = ind["atr14"].reindex(bars.index).to_numpy(dtype=float, na_value=np.nan)
+    swings = [SW.zigzag(h, l, atr, mult)[0] for mult in C.CP_SWING_ATRS]
     out, seen = [], set()
-    for mult in C.CP_SWING_ATRS:
-        piv, _ = SW.zigzag(h, l, atr, mult)
-        hs = head_shoulders(piv, h, l, c, atr)
-        for q in hs + triangles(piv, c, atr, hs):
+
+    def add(found: list[dict]) -> None:
+        for q in found:
             key = (q["kind"], *(i for _, i, _ in q["points"]))
             if key not in seen:
                 seen.add(key)
                 out.append(q)
-    return sorted(out + flags(h, l, c, atr), key=lambda q: (q["known"], q["points"][0][1]))
+
+    for piv in swings:
+        hs = head_shoulders(piv, h, l, c, atr)
+        add(hs + triangles(piv, c, atr, hs))
+    for piv in swings:                                       # from here on, each yields to the patterns found before it
+        add(tops_bottoms(piv, h, l, c, atr, out))
+    for piv in swings:
+        add(rectangles(piv, c, atr, out))
+    for piv in swings:
+        add(wedges(piv, h, l, c, atr, out))
+    return sorted(out + flags(h, l, c, atr) + cups(swings[0], h, l, c, atr),
+                  key=lambda q: (q["known"], q["points"][0][1]))
 
 
 def _found(ctx) -> list[dict]:
@@ -254,7 +530,8 @@ def _found(ctx) -> list[dict]:
 
 
 def _id(q: dict, side: int) -> str:
-    return f"cp_triangle_{'up' if side > 0 else 'down'}" if q["kind"] == "triangle" else f"cp_{q['kind']}"
+    """A triangle or a rectangle has one id per side it breaks to; the other kinds break one way only."""
+    return f"cp_{q['kind']}" + (f"_{'up' if side > 0 else 'down'}" if q["kind"] in ("triangle", "rectangle") else "")
 
 
 def events(bars: pd.DataFrame, ind: pd.DataFrame, found: list[dict] | None = None) -> pd.DataFrame:
@@ -275,9 +552,10 @@ def _num(x) -> float | None:
 def _shape(q: dict, dates, atr: float) -> dict:
     """What a pattern looks like: its kind, its points and its height."""
     pts = q["points"]
-    end = q["flag"][1] if "flag" in q else pts[-1][1]
-    return {"kind": q["kind"], "variant": q["variant"], "start_date": _iso(dates[pts[0][1]]), "end_date": _iso(dates[end]),
-            "bars": int(end - pts[0][1]), "height": float(q["height"]), "height_atr": _num(q["height"] / atr),
+    end = q["flag"][1] if "flag" in q else q["handle"][1] if "handle" in q else pts[-1][1]
+    return {"kind": q["kind"], "variant": q["variant"], "start_date": _iso(dates[pts[0][1]]),
+            "end_date": _iso(dates[end]), "bars": int(end - pts[0][1]),
+            "height": float(q["height"]), "height_atr": _num(q["height"] / atr),
             "points": [{"label": lab, "date": _iso(dates[i]), "price": float(px)} for lab, i, px in pts]}
 
 
@@ -288,7 +566,7 @@ def _broken(q: dict, bars: pd.DataFrame, ind: pd.DataFrame) -> dict:
     b, s, n = q["break_i"], q["side"], len(c)
     line, stop = q["sides"][s]
     price = _at(line, b)
-    target = price + s * q["height"]
+    target = q.get("target", price + s * q["height"])
     far = h if s > 0 else l
     status, when, back = "open", None, None
     for t in range(b, n):
@@ -312,9 +590,10 @@ def _forming(q: dict, bars: pd.DataFrame, ind: pd.DataFrame) -> dict:
     """A pattern still waiting for its break at the last bar, with one entry per side it can break to."""
     n, close, atr = len(bars), float(bars["close"].iloc[-1]), float(ind["atr14"].iloc[-1])
     sides = []
-    for s, (line, stop) in q["sides"].items():
+    for s in _open_sides(q, n - 1):
+        line, stop = q["sides"][s]
         nxt = _at(line, n)
-        trigger, target = nxt + s * _TOL * atr, nxt + s * q["height"]
+        trigger, target = nxt + s * _TOL * atr, q.get("target", nxt + s * q["height"])
         sides.append({"id": _id(q, s), "bias": s, "line_price": float(_at(line, n - 1)), "trigger": float(trigger),
                       "trigger_distance_pct": trigger / close - 1.0, "trigger_distance_atr": (trigger - close) / atr,
                       "target": float(target) if target > 0 else None, "invalidation": float(stop)})
@@ -323,8 +602,8 @@ def _forming(q: dict, bars: pd.DataFrame, ind: pd.DataFrame) -> dict:
 
 
 def _is_forming(q: dict, n: int) -> bool:
-    """Known, not broken, not voided, and at least one more bar to break on."""
-    return q["break_i"] is None and q["void_i"] is None and q["until"] > n - 1
+    """Known, not broken, not voided, and at least one more bar to break on, to a side no rival waits on."""
+    return _waits(q, n - 1) and bool(_open_sides(q, n - 1))
 
 
 def _caveats(ticker: str) -> list[str]:
@@ -377,11 +656,24 @@ def build_chart_patterns(ctx) -> dict:
     }
 
 
+def _outline(q: dict) -> list[tuple[int, float]]:
+    """The points of a pattern's outline on the chart: its swings, for a cup a bowl through its rims and its low."""
+    pts = [(i, px) for _, i, px in q["points"]]
+    if q["kind"] != "cup_handle":
+        return pts
+    left, low, right, handle = pts
+    side = lambda rim, i: low[1] + (rim[1] - low[1]) * ((i - low[0]) / (rim[0] - low[0])) ** 2   # noqa: E731
+    step = max(1, (right[0] - left[0]) // 24)
+    bowl = sorted({*range(left[0], right[0], step), low[0], right[0]})
+    return [(i, side(left if i < low[0] else right, i)) for i in bowl] + [handle]
+
+
 def chart_payload(ctx, modules: dict, win_index: pd.DatetimeIndex) -> dict:
     """The patterns to draw on the main chart: every one that lies inside the chart window and broke, or is still
-    forming. outline: the swings (a flag: its pole); lines: [[date, price], [date, price]] of the neckline, the
-    triangle's sides or the flag's channel, up to the break or the last bar; older: broke before the breaks the
-    module lists (C.CP_RECENT_BARS)."""
+    forming. outline: the swings (a flag: its pole; a cup: its bowl and the way to the handle's low); lines:
+    [[date, price], [date, price]] of the neckline, the two sides of a triangle, rectangle or wedge, the flag's
+    channel or the cup's rim, up to the break or the last bar; older: broke before the breaks the module lists
+    (C.CP_RECENT_BARS)."""
     cp = modules.get("chart_patterns") or {}
     if not cp.get("available"):
         return {"available": False, "reason": cp.get("reason") or "chart-pattern module unavailable"}
@@ -397,8 +689,10 @@ def chart_payload(ctx, modules: dict, win_index: pd.DatetimeIndex) -> dict:
         lines = {s: line for s, (line, _) in q["sides"].items()}
         if "flag" in q:
             lines = {**lines, 0: q["far_line"]}
+        if "other" in q:                                     # a wedge's second line
+            lines = {**lines, -next(iter(lines)): q["other"]}
         begin = {s: q["flag"][0] if "flag" in q else pts[0][1] for s in lines}
-        if q["kind"] == "triangle":                          # each side from the first swing on it
+        if pts[0][0] in ("high", "low"):                     # two sides: each from the first swing on it
             begin = {s: next(i for lab, i, _ in pts if lab == ("high" if s > 0 else "low")) for s in lines}
         info = _forming(q, bars, ind) if forming else _broken(q, bars, ind)
         key = (q["kind"], end) if forming else (info["id"], end)
@@ -407,7 +701,7 @@ def chart_payload(ctx, modules: dict, win_index: pd.DatetimeIndex) -> dict:
         row = {**{k: info.get(k) for k in ("kind", "variant", "id", "bias", "status", "break_date", "target",
                                            "invalidation", "sides", "bars_left", "height", "start_date", "end_date")},
                "older": not forming and last - q["break_i"] >= C.CP_RECENT_BARS,
-               "outline": [[_iso(bars.index[i]), float(px)] for _, i, px in pts],
+               "outline": [[_iso(bars.index[i]), float(px)] for i, px in _outline(q)],
                "lines": [[[_iso(bars.index[x]), float(_at(line, x))] for x in (begin[s], end)]
                          for s, line in lines.items()]}
         drawn[(*key, pts[0][1]) if forming else key] = row

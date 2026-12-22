@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """
-The ta-3.5 contract: a small, versioned summary of one stock's swing and position runs for other tools.
+The ta-3.6 contract: a small, versioned summary of one stock's swing and position runs for other tools.
 
 metrics.json is internal and may change between versions. The contract is the public interface: within a major
 version fields are only ever added, and renaming or removing one means a new major version (ta-4.0). It selects and
-normalises facts and judges nothing (no "buy", no target of its own). contracts/ta-3.5.schema.json describes every
+normalises facts and judges nothing (no "buy", no target of its own). contracts/ta-3.6.schema.json describes every
 field; tests/test_contract.py checks both.
 
 Blocks that do not depend on the horizon (data quality, the extended-hours price, market, event, dividend, macro,
@@ -29,7 +29,7 @@ from pathlib import Path
 import config as C
 import scenarios as SC
 
-CONTRACT = "ta-3.5"   # 1.1 adds event.last_earnings*, targets' kind; 1.2 levels_note, range_95, vol stops;
+CONTRACT = "ta-3.6"   # 1.1 adds event.last_earnings*, targets' kind; 1.2 levels_note, range_95, vol stops;
 #                       2.0 removes event.eps_estimated (no fundamentals); 2.x only add fields:
 #                       2.1 data_quality.calendar_source, dividend, macro, horizons.*.ex_dividend_within_horizon /
 #                       macro_within_horizon / macro_complete (session counts exclude NYSE holidays),
@@ -48,7 +48,8 @@ CONTRACT = "ta-3.5"   # 1.1 adds event.last_earnings*, targets' kind; 1.2 levels
 #                       patterns, context_only.pa_state_pending, climax, breakout_mode, last_breakout, last_wedge,
 #                       last_double, last_mtr, and channel_line on each trendline;
 #                       3.5 horizons.*.fibonacci, horizons.*.chart_patterns, extended_hours and
-#                       horizons.*.extended_hours_passed (no existing field changes)
+#                       horizons.*.extended_hours_passed (no existing field changes); 3.6 more kinds in chart_patterns
+#                       (new values of kind, id and the points' labels, no new field)
 HORIZONS = ("swing", "position")
 MACRO_EVENT_KEYS = ("id", "label", "tier", "date", "time_ny", "timing", "session", "trading_days_to")
 MACRO_BRIEF_KEYS = ("id", "label", "tier", "date", "time_ny", "timing", "trading_days_to")

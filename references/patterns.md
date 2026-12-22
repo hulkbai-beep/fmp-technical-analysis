@@ -2,8 +2,8 @@
 
 Three pattern libraries sit next to the indicator signals of `references/signals.md`:
 
-- `scripts/chart_patterns.py`: head and shoulders, triangles and flags (metrics.json `chart_patterns`,
-  chart 1);
+- `scripts/chart_patterns.py`: head and shoulders, double and triple tops and bottoms, triangles, rectangles,
+  wedges, flags and cups with handles (metrics.json `chart_patterns`, chart 1);
 - `scripts/price_action.py`: daily-bar approximations of Al Brooks' price-action reading
   (metrics.json `price_action`, chart 2);
 - `scripts/candlesticks.py`: classic candlestick patterns (metrics.json `candlesticks`, chart 3).
@@ -32,10 +32,14 @@ daily bars, so:
 
 ## Chart 1: classic chart patterns
 
-Head and shoulders, triangles and flags after Edwards and Magee (*Technical Analysis of Stock Trends*) and
-Murphy (*Technical Analysis of the Financial Markets*, ch. 5 and 6). A chartist judges them by eye; here each
-is a fixed rule on the daily bars, so another reader may see a pattern the rules miss, or the reverse.
-Double tops and bottoms, wedges, trading ranges and their breakouts are price-action setups below.
+The reversal and continuation patterns of Edwards and Magee (*Technical Analysis of Stock Trends*) and Murphy
+(*Technical Analysis of the Financial Markets*, ch. 5 and 6), and O'Neil's cup with handle (*How to Make Money
+in Stocks*). A chartist judges them by eye; here each is a fixed rule on the daily bars, so another reader may see
+a pattern the rules miss, or the reverse.
+
+Double tops and bottoms, wedges and trading ranges are also price-action setups below, by Brooks' rules. There a
+double top or a wedge fires once its last swing is confirmed and is entered on a stop; here it counts only once a
+close breaks its line. They are two stages of one pattern, not two patterns that confirm each other.
 
 | id | Name | Bias | Rule (as coded) |
 |----|------|------|-----------------|
@@ -45,34 +49,58 @@ Double tops and bottoms, wedges, trading ranges and their breakouts are price-ac
 | `cp_triangle_down` | Triangle broken downward | -1 | `two swing highs and two swing lows in turn (1.5 or 3 x ATR14 ZigZag) over 20-126 bars whose lines converge: flat highs and rising lows (ascending), falling highs and flat lows (descending) or falling highs and rising lows (symmetrical), flat = within 0.5 x ATR14; no close has left the lines by the time the last swing is confirmed; the base (the width at the second swing) is at least 3 x ATR14, the width at the last swing at most 75% of it, and the second leg gives back at least 50% of the first. It triggers on a close 0.25 x ATR14 below the lower line, before the lines meet` |
 | `cp_bull_flag` | Bull flag | +1 | `a pole of at least 4 x ATR14 within 10 bars to a new high, then 5-15 bars in a small channel that is flat or slopes against the pole and gives back at most 50% of it. It triggers on a close 0.25 x ATR14 beyond the channel in the pole's direction` |
 | `cp_bear_flag` | Bear flag | -1 | `a pole of at least 4 x ATR14 within 10 bars to a new low, then 5-15 bars in a small channel that is flat or slopes against the pole and gives back at most 50% of it. It triggers on a close 0.25 x ATR14 beyond the channel in the pole's direction` |
+| `cp_double_top` | Double top, neckline broken | -1 | `two swing tops and the trough between them (1.5 or 3 x ATR14 ZigZag) over 20-126 bars; the height, from the neckline at the trough to the higher top, is at least 3 x ATR14; the tops are within 20% of the height of each other; in as many bars before the pattern as it took, price was never above the higher top and traded at least 33% of the height below the neckline. It triggers on a close 0.25 x ATR14 below the neckline` |
+| `cp_double_bottom` | Double bottom, neckline broken | +1 | `two swing bottoms and the peak between them (1.5 or 3 x ATR14 ZigZag) over 20-126 bars; the height, from the neckline at the peak to the lower bottom, is at least 3 x ATR14; the bottoms are within 20% of the height of each other; in as many bars before the pattern as it took, price was never below the lower bottom and traded at least 33% of the height above the neckline. It triggers on a close 0.25 x ATR14 above the neckline` |
+| `cp_triple_top` | Triple top | -1 | `three swing tops and the two troughs between them (1.5 or 3 x ATR14 ZigZag) over 20-126 bars, not a head and shoulders; the height, from the neckline at the lower trough to the highest top, is at least 3 x ATR14; the tops are within 20% of the height of each other, the troughs within 33%; neither gap between tops takes more than 3 x the bars of the other; in as many bars before the pattern as it took, price was never above the highest top and traded at least 33% of the height below the neckline. It triggers on a close 0.25 x ATR14 below the neckline` |
+| `cp_triple_bottom` | Triple bottom | +1 | `three swing bottoms and the two peaks between them (1.5 or 3 x ATR14 ZigZag) over 20-126 bars, not a head and shoulders; the height, from the neckline at the higher peak to the lowest bottom, is at least 3 x ATR14; the bottoms are within 20% of the height of each other, the peaks within 33%; neither gap between bottoms takes more than 3 x the bars of the other; in as many bars before the pattern as it took, price was never below the lowest bottom and traded at least 33% of the height above the neckline. It triggers on a close 0.25 x ATR14 above the neckline` |
+| `cp_rectangle_up` | Rectangle broken upward | +1 | `two swing highs and two swing lows in turn (1.5 or 3 x ATR14 ZigZag) over 20-126 bars; the height, from the lower low to the higher high, is at least 3 x ATR14; the highs are within 20% of the height of each other, and so are the lows; no close has left the range by the time the last swing is confirmed. It triggers on a close 0.25 x ATR14 above the higher high, unless another pattern made of at least three of its swings waits to break that way (a double bottom, say): then the break is that pattern's` |
+| `cp_rectangle_down` | Rectangle broken downward | -1 | `two swing highs and two swing lows in turn (1.5 or 3 x ATR14 ZigZag) over 20-126 bars; the height, from the lower low to the higher high, is at least 3 x ATR14; the highs are within 20% of the height of each other, and so are the lows; no close has left the range by the time the last swing is confirmed. It triggers on a close 0.25 x ATR14 below the lower low, unless another pattern made of at least three of its swings waits to break that way (a double top, say): then the break is that pattern's` |
+| `cp_rising_wedge` | Rising wedge | -1 | `five swings in turn (1.5 or 3 x ATR14 ZigZag) over 20-126 bars, each high and each low higher than the one before, whose lines converge: from its first swing to its last each line moves more than 0.5 x ATR14, and the middle swing of the side with three is within 0.5 x ATR14 of its line; no close has left the lines by the time the last swing is confirmed; the width at the second swing is at least 3 x ATR14, at the last swing at most 75% of that. It triggers on a close 0.25 x ATR14 below the lower line, before the lines meet, unless a triangle or rectangle made of at least three of its swings waits for its own break` |
+| `cp_falling_wedge` | Falling wedge | +1 | `five swings in turn (1.5 or 3 x ATR14 ZigZag) over 20-126 bars, each high and each low lower than the one before, whose lines converge: from its first swing to its last each line moves more than 0.5 x ATR14, and the middle swing of the side with three is within 0.5 x ATR14 of its line; no close has left the lines by the time the last swing is confirmed; the width at the second swing is at least 3 x ATR14, at the last swing at most 75% of that. It triggers on a close 0.25 x ATR14 above the upper line, before the lines meet, unless a triangle or rectangle made of at least three of its swings waits for its own break` |
+| `cp_cup_handle` | Cup with handle | +1 | `a left rim (a swing high, 1.5 x ATR14 ZigZag) and a right rim (a high the 5 bars on either side do not pass) 30-252 bars apart, with every high between them below the right rim and, until 5 bars before it, below the left one; the height, from the right rim to the low between them, is at least 3 x ATR14; the rims are within 20% of the height of each other; neither side of the low takes more than 3 x the bars of the other, and at least 50% of the closes are in the cup's lower half; no high in as many bars before the cup as it took is above the left rim, and the cup gives back at most 67% of the advance to it from the lowest low of the 252 bars before. Then a handle of 5-25 bars whose closes give back at most 50% of the height. It triggers on a close 0.25 x ATR14 above the right rim` |
 
-- **Swings.** Head and shoulders and triangles are built from the ATR ZigZag swings every module uses, at
-  two sizes: 1.5 x ATR14 (patterns of some weeks) and 3 x ATR14 (patterns of some months). The same swings
-  found at both sizes are one pattern. A swing counts from its confirming bar on, so a pattern is known some
-  bars after its last swing. Swings made before a triangle broke or lapsed belong to it and start no new one,
-  and the last four swings of a head and shoulders are not reported as a triangle as well.
+- **Swings.** All but flags and cups are built from the ATR ZigZag swings every module uses, at two sizes:
+  1.5 x ATR14 (patterns of some weeks) and 3 x ATR14 (patterns of some months). The same swings found at both
+  sizes are one pattern. A swing counts from its confirming bar on, so a pattern is known some bars after its
+  last swing. A cup's left rim is a swing high of the small size; its right rim is known five bars later.
+- **One structure, one name.** Swings made before a triangle, a rectangle or a wedge broke or lapsed belong to it and
+  start no new one, and the last four swings of a head and shoulders are not reported as a triangle as well. A
+  double top (bottom) is over where later swings turn it into a triple, a head and shoulders or a triangle. A
+  rectangle leaves a side to any other pattern that is made of at least three of its swings and waits to break that
+  way: a range that breaks against the move into it is a double or triple top (bottom). A wedge leaves its break to
+  such a triangle or rectangle. Flags and cups are looked for on their own and can share bars with another pattern: the
+  two rims of a cup are often a forming double top as well, which waits for the opposite break.
 - **Break.** Only a close breaks a line, by more than 0.25 x ATR14 (`CP_BREAK_ATR`, the tolerance of the
   trendlines), and `break_date` is that bar. The classic texts also want volume on the break:
   `break_rvol` gives that bar's volume against its 50-day average, and no rule depends on it.
-- **Target.** The height projected from the line's price at the break (`target`): head to neckline, the
-  triangle's base, the flag's pole ("flags fly at half-mast"). It is the textbook measure, not a forecast,
-  and is left out when it would be below zero.
-- **Invalidation.** The right shoulder; the triangle's last swing on the other side; the flag's far extreme.
+- **Target.** The height projected from the line's price at the break (`target`): head to neckline, the highest
+  top (lowest bottom) to the neckline of a double or triple, the triangle's base, the rectangle's range, the flag's
+  pole ("flags fly at half-mast"), the cup's right rim to its low. A wedge's target is where it started, its first
+  swing on the side it breaks to. It is the textbook measure, not a forecast, and is left out when it would be
+  below zero.
+- **Invalidation.** The right shoulder; the highest top (lowest bottom) of a double or triple; the last swing on
+  the other side of a triangle or rectangle; the far extreme of a flag or wedge; the low of the cup's handle.
 - **Status** of a break (`recent`, the last 60 bars): `target_reached` once a bar trades at the target, `failed`
   once a close passes the invalidation, whichever comes first, else `open`. `closed_back` is the first close
   back through the line's price at the break by more than 0.25 x ATR14; a pullback to a broken neckline is
   part of the classic picture and is not a failure.
 - **Forming** patterns (`forming`) wait for their break at the last bar. `sides` has one entry per side they
-  can break to (two for a triangle) with the `trigger`, the close that would break the pattern on the next bar.
-  A pattern lapses when it has waited as long as it took to form (a flag: 15 bars), a head and shoulders also
-  when a close passes its right shoulder, a triangle when its lines meet, a flag when it gives back more than
-  half of its pole.
-- **Rare.** On one stock a head and shoulders breaks less than once a year and a flag about once a year, so most
-  samples are small: below 15 cases they are labelled `insufficient` and are no evidence either way.
-- **On the chart:** the swings (a flag: its pole) as a thin dotted line; the neckline, the triangle's sides or
-  the flag's channel solid, up to the break, where an arrow points the way it broke; patterns that reached
+  can break to (two for a triangle and, unless another pattern has one of them, a rectangle) with the `trigger`, the
+  close that would break the pattern on the next bar. A pattern lapses when it has waited as long as it took to form
+  (a flag: 15 bars, a handle: 25); a head and shoulders, a double or a triple also when a close passes its
+  invalidation; a triangle and a wedge when their lines meet; a wedge when a close leaves it on the other side; a
+  flag when it gives back more than half of its pole; a cup when a close gives back more than half of its height.
+- **Rare.** On one stock a triangle breaks about twice a year and a flag about once; a wedge, a rectangle or a head
+  and shoulders once in two or three years, a double or triple less often, a cup with handle once in many years. So
+  most samples are small: below 15 cases they are labelled `insufficient` and are no evidence either way.
+- **On the chart:** the swings (a flag: its pole; a cup: its bowl) as a thin dotted line; the neckline, the sides, the
+  flag's channel or the cup's rim solid, up to the break, where an arrow points the way it broke; patterns that reached
   their target or failed are paler. Patterns that broke more than 60 bars ago have their own switch, which starts
   off. The card below the chart lists the forming patterns, the recent breaks and every pattern's record.
+- **Not listed.** A pennant (a pole, then a small triangle instead of a channel) passes the flag rule and is listed as a
+  flag. Left out are broadening formations (their lines run apart, so no break is a clear trigger), rounding bottoms (a
+  matter of weekly bars), island reversals (on daily bars about half last only one to three days) and the cup upside
+  down (O'Neil describes a base).
 
 ## Chart 2: price action
 
