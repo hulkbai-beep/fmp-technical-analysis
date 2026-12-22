@@ -58,9 +58,9 @@ ratings or overall bias, and it is not advice.
    - Add `--contract PATH` only when another tool needs the ta-3.7 contract: the other horizon also runs,
      from the cache, and the contract covers both (see "Contract for other tools").
    - **For an ETF, look up its ten largest holdings first** and pass them, weights in percent, with where they
-     come from: `--holdings "NVDA:8.9,AVGO:8.1,AMD:7.4" --holdings-source "iShares, 2026-12-18"`. Take them from the
-     issuer's page (web search), never from memory: FMP's own list needs a higher plan. When they cannot be found,
-     run without them and say that this part was not measured.
+     come from: `--holdings "AVGO:8.95,AMD:8.89,MU:8.66" --holdings-source "iShares, 2026-12-18"`. Take them from the
+     issuer's page or the dated holdings file it links to (web search), never from memory: FMP's own list needs a higher
+     plan. When they cannot be found, run without them and say that this part was not measured.
    - An uncached run makes 25 API calls for a stock or an ETF and 24 for SPY, plus one per holding given and 2 for
      the extended-hours price when it runs between a close and the next open. 17 of them (SPY, ^VIX, the 11 sector
      ETFs, RSP, IWM and the two calendars) are the same for every symbol, so the next symbol of that day needs about 8.
@@ -234,7 +234,7 @@ ratings or overall bias, and it is not advice.
 | `--out` | folder | `./ta-output/<TICKER>_<as_of>/` | where `metrics.json` and `chart.html` go |
 | `--refresh` | flag | off | ignore the cache and fetch everything again |
 | `--history-start` | `YYYY-MM-DD` | IPO date | ignore the symbol's history before this date (e.g. a pre-merger SPAC shell) |
-| `--holdings` | `NVDA:8.9,AVGO:8.1,…` | none | an ETF's largest holdings, weights in percent and optional, for `cross_section.fund.holdings` (at most 15, one request each) |
+| `--holdings` | `AVGO:8.95,AMD:8.89,…` | none | an ETF's largest holdings, weights in percent and optional, for `cross_section.fund.holdings` (at most 15, one request each) |
 | `--holdings-source` | text | "source not stated" | where that list comes from and its date; shown next to it |
 | `--contract` | file path | off | also write the ta-3.7 contract for another tool (both horizons; see below) |
 | `FMP_BASE_URL` | URL | unset (official FMP) | only for a third-party proxy |

@@ -12,7 +12,7 @@ metrics.json (every computed number) and a self-contained chart.html.
   --refresh   ignore the local cache and fetch everything again
   --contract  also write the ta-3.7 contract (both horizons; the other one runs from the cache;
               see contract.py)
-  --holdings  an ETF's largest holdings, e.g. NVDA:8.9,AVGO:8.1 (weights in percent, optional):
+  --holdings  an ETF's largest holdings, e.g. AVGO:8.95,AMD:8.89 (weights in percent, optional):
               how many are above their averages and which moved the fund (FMP's own list needs a
               higher plan); --holdings-source says where the list comes from
 
@@ -480,7 +480,7 @@ def main(argv=None) -> int:
     ap.add_argument("--history-start", metavar="YYYY-MM-DD",
                     help="ignore the symbol's history before this date (e.g. a pre-merger SPAC shell)")
     ap.add_argument("--holdings", metavar="LIST",
-                    help="an ETF's largest holdings with their weights in percent, e.g. NVDA:8.9,AVGO:8.1 (weights optional)")
+                    help="an ETF's largest holdings with their weights in percent, e.g. AVGO:8.95,AMD:8.89 (weights optional)")
     ap.add_argument("--holdings-source", metavar="TEXT", help='where that list comes from, e.g. "iShares, 2026-12-18"')
     ap.add_argument("--contract", metavar="PATH",
                     help=f"also write the {contract.CONTRACT} contract for both horizons (the other one runs from the cache)")

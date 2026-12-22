@@ -191,17 +191,17 @@ def _breadth(frames: dict, spy: pd.DataFrame, missing: dict) -> dict:
 
 # ---------------------------------------------------------------------------- funds
 def parse_holdings(text: str) -> list[dict]:
-    """"NVDA:8.9, AVGO:8.1, AMD" -> [{"symbol", "weight"}], weights in percent and optional (None), the largest first.
+    """"AVGO:8.95, AMD:8.89, MU" -> [{"symbol", "weight"}], weights in percent and optional (None), the largest first.
     Raises ValueError for a symbol or weight that cannot be read."""
     rows = {}
     for part in filter(None, (p.strip() for p in str(text).split(","))):
         sym, _, weight = (x.strip().rstrip("%") for x in part.partition(":"))
         value = R.num(weight) if weight else None
         if weight and (value is None or not 0 < value <= 100):
-            raise ValueError(f"holdings: {part!r} is not SYMBOL:WEIGHT with the weight in percent, e.g. NVDA:8.9")
+            raise ValueError(f"holdings: {part!r} is not SYMBOL:WEIGHT with the weight in percent, e.g. AVGO:8.95")
         rows[normalize_symbol(sym)] = None if value is None else value / 100.0
     if not rows:
-        raise ValueError("holdings: no symbols given (use NVDA:8.9,AVGO:8.1,...)")
+        raise ValueError("holdings: no symbols given (use AVGO:8.95,AMD:8.89,...)")
     out = [{"symbol": s, "weight": w} for s, w in rows.items()]
     return sorted(out, key=lambda r: -(r["weight"] or 0.0))[:C.XS_MAX_HOLDINGS]
 

@@ -9,7 +9,7 @@ and lists where they disagree.
 pip install -r requirements.txt
 python scripts/fmp_client.py check                    # connection and plan check (needs FMP_API_KEY)
 python scripts/analyze.py AAPL --horizon swing        # -> ta-output/AAPL_<date>/metrics.json, chart.html (3 charts)
-python scripts/analyze.py SOXX --holdings "NVDA:8.9,AVGO:8.1"   # an ETF with its largest holdings (see SKILL.md)
+python scripts/analyze.py SOXX --holdings "AVGO:8.95,AMD:8.89"   # an ETF with its largest holdings (see SKILL.md)
 python scripts/analyze.py AAPL --contract aapl.json   # also the ta-3.7 contract (swing + position) for other tools
 python ui/server.py                                   # local UI at http://127.0.0.1:8876
 python -m pytest -q                                   # offline tests
