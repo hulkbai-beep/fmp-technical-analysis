@@ -88,8 +88,9 @@ set `FMP_TLS_VERIFY=0`, for that process only (see `SKILL.md` > Setup). Never pr
 
 claude.ai and the phone app have no environment variables: the private copy of the skill uploaded there carries
 the key on the first line of `fmp_api_key.txt` in the skill's folder (git-ignored, never committed), and
-`financialmodelingprep.com` must be on claude.ai's allowed sites (Settings > Capabilities). Without a usable key
-the skill falls back to Claude's FMP connector (`scripts/connector.py`, see `SKILL.md`).
+`financialmodelingprep.com` must be on claude.ai's allowed sites (Settings > Capabilities), and for ETFs the
+issuers' sites named in `SKILL.md`. Without a usable key the skill falls back to Claude's FMP connector
+(`scripts/connector.py`, see `SKILL.md`).
 
 | Path | Contents |
 |---|---|

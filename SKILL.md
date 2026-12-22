@@ -24,8 +24,11 @@ ratings or overall bias, and it is not advice.
    computer the variable is set; on claude.ai and in the phone app, which have no environment variables, the
    user's private copy of the skill carries the key file. The file is never committed (`.gitignore`); never
    print, show or copy its contents. claude.ai's code sandbox reaches FMP only if `financialmodelingprep.com`
-   is on the user's allowed sites (Settings > Capabilities). On claude.ai and the phone, send `chart.html` and
-   the report to the user as files: a path in the workspace is no use there.
+   is on the user's allowed sites (Settings > Capabilities). An ETF's list of holdings comes from its issuer's
+   site instead, so for ETFs these need to be on that list too: `www.ishares.com`, `www.ssga.com`,
+   `dng-api.invesco.com`, `www.vaneck.com`, `investor.vanguard.com`, `assets.ark-funds.com`. A missing one stops
+   nothing but that list (code `failed`, see step 2 of the workflow). On claude.ai and the phone, send `chart.html`
+   and the report to the user as files: a path in the workspace is no use there.
 2. **The connector only when the key cannot be used:** there is no key at all, or a run with the key stops
    because FMP cannot be reached (`cannot reach ...`, a proxy or network refusal, HTTP 403 from the sandbox's
    proxy rather than from FMP) or because the key is refused (`InvalidKey`). Then, if the FMP connector's tools
@@ -54,7 +57,8 @@ python scripts/connector.py run analyze.py TICKER --horizon swing
 3. Run the same command again. It takes 3 to 5 rounds; the last one prints the script's normal output with its
    normal exit code. Never write an analysis from the raw connector results: the figures come from the script.
 
-About 15 calls for one stock. The other horizon, or `--contract`, then needs none.
+About 27 calls for one stock and 49 for an ETF, two of them for each of its ten holdings. The other horizon, or
+`--contract`, then needs none.
 Connector mode needs the saved results as files. Claude Code saves large results to files; claude.ai and the phone
 app keep every result in the conversation, so there the 18-year price history cannot reach the script: use the key
 file there, and if it cannot be used either, say so rather than copying price rows by hand.

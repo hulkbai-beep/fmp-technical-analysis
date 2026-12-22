@@ -4,12 +4,14 @@ FMP. No network."""
 import io
 import json
 import zipfile
+from pathlib import Path
 
 import pandas as pd
 import pytest
 
 import analyze
 import config as C
+import connector
 import cross_section as XS
 import fetch
 import funds as F
@@ -172,6 +174,8 @@ def test_futures_are_found_in_the_description_and_nothing_is_guessed_without_dat
 ])
 def test_the_address_of_each_issuers_list(symbol, info, issuer, url):
     assert F.source(symbol, info) == (issuer, url) and issuer in F.ISSUERS
+    # claude.ai reaches only the sites the user allows, so SKILL.md names every one
+    assert f"`{url.split('/')[2]}`" in (Path(__file__).parent.parent / "SKILL.md").read_text(encoding="utf-8")
 
 
 def test_other_issuers_have_no_address():
@@ -382,6 +386,7 @@ def test_an_etf_run_reads_its_issuers_list_and_the_reports_of_its_holdings():
     assert m["event_risk"]["available"] is False and "earnings_in_horizon" not in [c["type"] for c in m["conflicts"]["items"]]
     assert [r["symbol"] for r in d["events"]["holdings"]["rows"]] == ["NVDA", "AVGO"]
     json.dumps([m, d], allow_nan=False)
+    assert {endpoint for endpoint, _ in fake.requests} <= set(connector.CALLS)       # so it also runs without a key
     text = analyze.summary(m, {"metrics": "", "chart": ""})
     assert "  earnings     : NVDA 2026-10-29: 20% of the fund (inside the 10-day horizon)" in text and "(iShares, 2026-10-15)" in text
     position, _ = analyze.run_analysis("QQQ", "position", client=etf_market(), now=NOW)

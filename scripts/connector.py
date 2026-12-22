@@ -64,6 +64,8 @@ CALLS = {
     "analyst-estimates": ("analyst", "financial-estimates", "epsAvg"),
     "earnings": ("calendar", "earnings-company", "epsActual"),
     "dividends": ("calendar", "dividends-company", "dividend"),
+    "etf/info": ("etfAndMutualFunds", "information", "assetClass"),
+    "etf/sector-weightings": ("etfAndMutualFunds", "sector-weighting", "weightPercentage"),
     "historical-price-eod/light": ("chart", "historical-price-eod-light", "price"),
     "historical-price-eod/full": ("chart", "historical-price-eod-full", "open"),
     "historical-price-eod/dividend-adjusted": ("chart", "historical-price-eod-dividend-adjusted", "adjClose"),
@@ -201,6 +203,17 @@ def run(argv):
         return data
 
     fmp_client.FMPClient.__init__, fmp_client.FMPClient._fetch = init, fetch
+    if hasattr(fmp_client.FMPClient, "download"):
+        original_download = fmp_client.FMPClient.download
+
+        def download(self, url):
+            """A fund issuer's list of holdings is not FMP's: the script gets the file itself, once for all rounds."""
+            self.use_cache, self.cache_dir = True, STORE
+            try:
+                return original_download(self, url, ttl=12 * HOUR)
+            finally:
+                self.use_cache = False
+        fmp_client.FMPClient.download = download
     module = importlib.import_module(script[:-3])
 
     def stop_when_waiting(owner, name):

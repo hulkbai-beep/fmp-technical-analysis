@@ -1,4 +1,5 @@
 """Offline tests of scripts/connector.py: the rounds, the checks on a result, and that nothing is written early."""
+import io
 import json
 import os
 import subprocess
@@ -6,6 +7,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -41,6 +43,8 @@ class Checks(unittest.TestCase):
         tool, args = X.connector_call("company-screener", {"isEtf": "false", "limit": 100, "marketCapMoreThan": 5})
         self.assertEqual((tool, args), ("search", {"endpoint": "search-company-screener", "isEtf": False,
                                                    "limit": 100, "marketCapMoreThan": 5}))
+        self.assertEqual(X.connector_call("etf/info", {"symbol": "SOXX"}),
+                         ("etfAndMutualFunds", {"endpoint": "information", "symbol": "SOXX"}))
 
 
 class Rounds(unittest.TestCase):
@@ -83,6 +87,27 @@ class Rounds(unittest.TestCase):
         r = self.call("run", "analyze.py", "AAPL")
         self.assertEqual(r.returncode, X.PENDING, r.stderr)
         self.assertEqual(sorted(p.name for p in self.dir.iterdir()), ["results", "store"])
+
+
+def test_an_issuers_list_is_fetched_once_for_all_rounds(monkeypatch, tmp_path):
+    """It is not FMP's, so the script asks the issuer's site itself, and keeps the file with the collected data."""
+    import fmp_client
+    client, asked = fmp_client.FMPClient, []
+
+    def opener(*handlers):
+        return SimpleNamespace(open=lambda request, timeout: asked.append(request) or io.BytesIO(b"a list"))
+
+    monkeypatch.setattr(X, "STORE", tmp_path)
+    monkeypatch.setattr(fmp_client.urllib.request, "build_opener", opener)
+    for _ in range(2):
+        with monkeypatch.context() as process:                            # run() changes these for a process of its own
+            process.setenv("FMP_API_KEY", "x")
+            for name in ("__init__", "_fetch", "download"):
+                process.setattr(client, name, getattr(client, name))
+            assert X.run(["fmp_client.py", "get", "profile", "symbol=AAPL"]) == X.PENDING
+            c = client()
+            assert c.download("https://funds.example.com/list.csv") == b"a list" and c.use_cache is False
+    assert len(asked) == 1 and [p.suffix for p in tmp_path.iterdir()].count(".bin") == 1
 
 
 if __name__ == "__main__":
