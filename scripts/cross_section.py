@@ -9,9 +9,10 @@ answers three questions one symbol's chart cannot:
 - breadth: does the index move because most stocks do, or because of a few large companies? C.EQUAL_WEIGHT (the same
   500 companies, each with the same weight) and C.SMALL_CAP are read against SPY. FMP has no advance-decline data, so
   these ratios stand in for it.
-- fund (ETFs and funds only): what is inside? The sectors its weight sits in and, with a list of its largest holdings
-  (analyze.py --holdings; FMP's own list needs a higher plan), how many of them are above their SMA50 and SMA200 and
-  which ones lifted or dragged the fund.
+- fund (ETFs and funds only): what is inside? The sectors its weight sits in and, from its issuer's list of holdings
+  (funds.py) or the one given with --holdings, how many of the largest are above their SMA50 and SMA200 and which ones
+  lifted or dragged the fund. A fund without stocks (bonds, a commodity, crypto) has neither a sector nor holdings to
+  read, and a leveraged or inverse one is not compared with its sector: a multiple of the move is not strength.
 
 Context only: no other module reads it, and it changes no other reading. Every label (phase_*, *_vs_*,
 participation_*) restates the sign of numbers given next to it, with C.XS_FLAT as the width of "in line". None of
@@ -22,11 +23,12 @@ from __future__ import annotations
 import pandas as pd
 
 import config as C
+import funds as F
 import indicators as I
 import regime as R
 from symbols import normalize_symbol
 
-CONTRIBUTION_NOTE = "a holding's contribution is its weight today times its return, so it is an estimate"
+CONTRIBUTION_NOTE = "a holding's contribution is its weight on the list times its return, so it is an estimate"
 
 
 # ---------------------------------------------------------------------------- labels
@@ -139,13 +141,13 @@ def _sectors(frames: dict, spy: pd.DataFrame, missing: dict) -> dict:
 def _own_sector(ctx, sectors: dict, frames: dict, weights: list[dict]) -> dict | None:
     """The row of the sector the symbol belongs to, with the symbol against that sector's ETF. `basis`: "sector" (a
     stock's sector), "itself" (a sector ETF) or "largest_weight" (a fund with at least C.XS_MAIN_SECTOR of its weight in
-    one sector). None without such a sector."""
-    ticker = str(ctx.get("ticker") or "").upper()
+    one sector). None without such a sector. A leveraged or inverse fund has its sector's row but is not compared with it."""
+    ticker, fund = str(ctx.get("ticker") or "").upper(), ctx.get("fund") or {}
     etf, basis, weight = ctx.get("sector_etf"), "sector", None
     if ticker in C.SECTOR_ETF.values():
         etf, basis = ticker, "itself"
     elif ctx.get("is_etf"):
-        top = max(weights, key=lambda x: x["weight"], default=None)
+        top = None if fund.get("asset") in F.NOT_STOCKS else max(weights, key=lambda x: x["weight"], default=None)
         etf, basis = None, "largest_weight"
         if top and top["weight"] >= C.XS_MAIN_SECTOR:
             etf, weight = C.SECTOR_ETF.get(top["sector"]), top["weight"]
@@ -153,7 +155,7 @@ def _own_sector(ctx, sectors: dict, frames: dict, weights: list[dict]) -> dict |
     if row is None:
         return None
     out = {**row, "basis": basis, "weight": weight, "ranked": sectors["ranked"]}
-    rs = {} if basis == "itself" else R.rs_block(ctx["bars"], frames[etf], etf, [])
+    rs = {} if basis == "itself" or fund.get("daily_reset") else R.rs_block(ctx["bars"], frames[etf], etf, [])
     for w in C.RS_WINDOWS:
         rel = rs.get(f"rel_return_{w}")
         out.update({f"sector_vs_spy_{w}": side(row[f"rel_return_{w}"]), f"symbol_rel_return_{w}": rel,
@@ -206,11 +208,12 @@ def parse_holdings(text: str) -> list[dict]:
     return sorted(out, key=lambda r: -(r["weight"] or 0.0))[:C.XS_MAX_HOLDINGS]
 
 
-def _holdings(ctx, spy: pd.DataFrame) -> dict | None:
-    """The fund's largest holdings against their own averages, and what each added to the fund's return."""
-    given = ctx.get("holdings")
-    if not given:
-        return None
+def _holdings(ctx, spy: pd.DataFrame) -> dict:
+    """The fund's largest holdings against their own averages, and what each added to the fund's return. Without a list
+    to measure, `code` and `reason` say why (fetch.fetch_fund_list)."""
+    given = ctx.get("holdings") or {"code": "failed", "reason": "no list of holdings"}
+    if "rows" not in given:
+        return {"available": False, **{k: given.get(k) for k in ("code", "reason", "issuer", "source", "listed", "weight", "usable")}}
     missing = dict(given["missing"])
     frames = {s: R.cut(ctx, df) for s, df in given["frames"].items()}
     frames = _in_step({s: df for s, df in frames.items() if df is not None}, spy, missing)
@@ -218,7 +221,7 @@ def _holdings(ctx, spy: pd.DataFrame) -> dict | None:
     out = {"available": bool(frames), "source": given["source"], "listed": len(given["rows"]), "used": len(frames),
            "missing": missing}
     if not frames:
-        return {**out, "reason": "no daily bars for any of the holdings given"}
+        return {**out, "code": "no_bars", "reason": "no daily bars for any of its holdings"}
     rows = []
     for h in given["rows"]:
         if h["symbol"] not in frames:
@@ -247,17 +250,21 @@ def _holdings(ctx, spy: pd.DataFrame) -> dict | None:
 
 def _fund(ctx, sectors: dict, spy: pd.DataFrame, weights: list[dict]) -> dict:
     """What an ETF or fund is made of: its sector weights, the share of them in sectors above their averages or ahead
-    of SPY, and its largest holdings. `etf` is null for weights outside the 11 sectors (cash, bonds)."""
-    by_etf = {r["etf"]: r for r in sectors.get("rows") or []}
-    rows = [{"sector": x["sector"], "etf": C.SECTOR_ETF.get(x["sector"]), "weight": x["weight"]} for x in weights]
+    of SPY, and its largest holdings. `etf` is null for weights outside the 11 sectors (cash, bonds) and for every weight of
+    a fund without stocks. The shares are null when less than C.XS_MAIN_SECTOR of the fund is in the 11 sectors, and
+    for a leveraged or inverse fund, whose swaps are not in its weights."""
+    kind, by_etf = ctx.get("fund") or {}, {r["etf"]: r for r in sectors.get("rows") or []}
+    stocks = kind.get("asset") not in F.NOT_STOCKS
+    rows = [{"sector": x["sector"], "etf": C.SECTOR_ETF.get(x["sector"]) if stocks else None, "weight": x["weight"]} for x in weights]
+    covered = stocks and not kind.get("daily_reset") and F.sector_share(weights) >= C.XS_MAIN_SECTOR
 
     def share(key):
-        if not rows or not by_etf:
+        if not covered or not by_etf:
             return None
         return sum(r["weight"] for r in rows if (by_etf.get(r["etf"], {}).get(key) or 0) > 0)
 
     holdings = _holdings(ctx, spy)
-    out = {"available": bool(rows) or bool(holdings and holdings["available"]), "sectors": rows,
+    out = {"available": bool(rows) or holdings["available"], "sectors": rows,
            "weight_above_sma50": share("pct_vs_sma50"), "weight_above_sma200": share("pct_vs_sma200"),
            **{f"weight_beating_spy_{w}": share(f"rel_return_{w}") for w in C.RS_WINDOWS}, "holdings": holdings}
     if not out["available"]:
@@ -269,8 +276,9 @@ def _fund(ctx, sectors: dict, spy: pd.DataFrame, weights: list[dict]) -> dict:
 def build_cross_section(ctx) -> dict:
     """The symbol's sector among the 11, the market's breadth and, for a fund, what is inside it.
 
-    ctx["peers"] is fetch.fetch_peers' {"frames", "missing", "price_only"}, ctx["fund_sectors"] the fund's sector
-    weights (None for a stock or when FMP has none) and ctx["holdings"] the list given with --holdings with its bars."""
+    ctx["peers"] is fetch.fetch_peers' {"frames", "missing", "price_only"}, ctx["fund"] what kind of fund it is
+    (funds.kind; None for a stock), ctx["fund_sectors"] its sector weights (None when there are none) and
+    ctx["holdings"] its largest holdings with their bars (fetch.fetch_fund_holdings)."""
     spy = R.frame(ctx, "spy")
     if spy is None:
         return {"available": False, "reason": R.skip_reason(ctx, ("spy", C.SPY), "SPY data unavailable"), "notes": []}
@@ -289,7 +297,7 @@ def build_cross_section(ctx) -> dict:
     price_only = [s for given in (peers, ctx.get("holdings") or {}) for s in given.get("price_only") or []]
     if price_only:
         notes.append(f"{', '.join(price_only)}: no dividend-adjusted prices, so their returns leave dividends out")
-    if (out["fund"] or {}).get("holdings"):
+    if out["fund"] and out["fund"]["holdings"]["available"]:
         notes.append(CONTRIBUTION_NOTE)
     out = {"available": sectors["available"] or out["breadth"]["available"], **out, "notes": notes}
     if not out["available"]:

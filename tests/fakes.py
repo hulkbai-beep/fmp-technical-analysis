@@ -17,7 +17,7 @@ NOW = pd.Timestamp("2026-10-16 18:00", tz=NY)          # Friday, after the close
 FMP_ROW_CAP = 5000                                      # what the real endpoint returns at most
 FULL, ADJ = fetch.FULL, fetch.ADJUSTED
 HOLIDAYS, DIVIDENDS, ECON = fetch.HOLIDAYS, fetch.DIVIDENDS, fetch.ECONOMIC_CALENDAR
-SECTOR_WEIGHTS = fetch.SECTOR_WEIGHTS
+SECTOR_WEIGHTS, FUND_INFO = fetch.SECTOR_WEIGHTS, fetch.FUND_INFO
 PEERS = [*C.SECTOR_ETF.values(), C.EQUAL_WEIGHT, C.SMALL_CAP]    # the ETFs every run reads for the cross-section
 OFFICIAL_BASE = fmp_client.OFFICIAL_BASE
 HOLIDAY_FIXTURE = Path(__file__).resolve().parent / "data" / "nyse_holidays_fmp.json"
@@ -49,6 +49,15 @@ def profile_row(symbol, sector="Technology", ipo="1980-12-12", etf=False):
         "ipoDate": ipo, "defaultImage": False, "isEtf": etf, "isActivelyTrading": True,
         "isAdr": False, "isFund": False,
     }
+
+
+def fund_row(symbol, asset_class="Equity", company="Example Funds", website="https://funds.example.com", **kw):
+    """FMP etf/info row of a fund whose issuer the skill cannot read, unless `website` says otherwise."""
+    return {"symbol": symbol, "name": f"{symbol} Fund", "description": "Synthetic.", "isin": "US0000000001",
+            "assetClass": asset_class, "securityCusip": "000000001", "domicile": "US", "website": website,
+            "etfCompany": company, "expenseRatio": 0.1, "assetsUnderManagement": 1e10, "avgVolume": 1_000_000,
+            "inceptionDate": "1999-03-10", "nav": 100.0, "navCurrency": "USD", "holdingsCount": 100,
+            "updatedAt": "2026-10-16T03:42:50.270Z", "sectorsList": [], **kw}
 
 
 def quote_row(symbol):
@@ -156,12 +165,13 @@ class FakeClient:
     rows in `dividends` ({symbol: rows}, [] for other symbols); economic-calendar the `macro` rows
     within from..to (by their UTC date), newest first; aftermarket-trade / -quote the rows in `extended`
     ({symbol: (trade row, quote row)}, either None), by default 0.1% above the symbol's last close at
-    AFTER_HOURS; etf/sector-weightings the rows in `sector_weights` ({symbol: rows}). `blocked` restricts any
-    endpoint."""
+    AFTER_HOURS; etf/sector-weightings the rows in `sector_weights` ({symbol: rows}); etf/info the rows in `funds`
+    ({symbol: row}). `blocked` restricts any endpoint. download() serves `files` ({address: bytes}) and keeps the
+    addresses asked for in `downloads`."""
 
     def __init__(self, prices, profiles=None, quotes=None, earnings=None, adjusted=None,
                  blocked=(), indicator_rows=None, base=OFFICIAL_BASE, holidays=None, dividends=None, macro=None,
-                 extended=None, sector_weights=None):
+                 extended=None, sector_weights=None, funds=None, files=None):
         self.prices, self.adjusted = prices, adjusted or {}
         self.profiles, self.quotes, self.earnings = profiles or {}, quotes or {}, earnings or {}
         self.blocked = set(blocked)            # endpoint or (endpoint, symbol) -> 403-style restriction
@@ -171,6 +181,7 @@ class FakeClient:
         self.macro = macro_rows() if macro is None else macro
         self.extended = extended or {}
         self.sector_weights = sector_weights or {}
+        self.funds, self.files, self.downloads = funds or {}, files or {}, []
         self.base = base
         self.stats = {"network_calls": 0, "cache_hits": 0}
         self.restricted, self.errors, self.requests = [], [], []
@@ -204,6 +215,8 @@ class FakeClient:
             return list(self.dividends.get(sym, []))
         if endpoint == SECTOR_WEIGHTS:
             return list(self.sector_weights.get(sym, []))
+        if endpoint == FUND_INFO:
+            return [self.funds[sym]] if sym in self.funds else []
         if endpoint == ECON:
             if not isinstance(self.macro, list):
                 return self.macro
@@ -213,6 +226,13 @@ class FakeClient:
             row = self._extended(sym)[(EH.TRADE, EH.QUOTE).index(endpoint)]
             return [row] if row else []
         raise fmp_client.FMPError(f"HTTP 404 on {endpoint}")
+
+    def download(self, url, ttl=None):
+        """A file from an issuer's site (fmp_client.FMPClient.download): not an FMP request, so not counted as one."""
+        self.downloads.append(url)
+        if url not in self.files:
+            raise fmp_client.FMPError(f"{urllib.parse.urlsplit(url).hostname} answered HTTP 404")
+        return self.files[url]
 
     def _extended(self, sym):
         """(trade row, quote row) of `sym`: the ones given, else a price 0.1% above its last close."""
@@ -280,7 +300,8 @@ class FakeClient:
 def market(stock="ACME", stock_start="1996-10-01", end="2026-10-16", profile=None, earnings=None, dividends=None, **kw):
     """A fake FMP with one stock (30 years by default), SPY, the sector ETFs, RSP, IWM and ^VIX, FMP's NYSE holidays
     and an economic calendar around NOW. The stock and SPY pay quarterly dividends with one declared after NOW
-    (`dividends` = {symbol: rows} replaces them); other symbols pay none. ETFs have sector weights."""
+    (`dividends` = {symbol: rows} replaces them); other symbols pay none. ETFs have sector weights and fund info, from an
+    issuer whose list of holdings the skill cannot read."""
     prices = {
         **{etf: series("2018-06-19", end, seed=20 + i) for i, etf in enumerate(PEERS)},
         stock: series(stock_start, end, seed=3),
@@ -296,6 +317,7 @@ def market(stock="ACME", stock_start="1996-10-01", end="2026-10-16", profile=Non
             dividends[stock] = dividend_rows(stock)
     kw.setdefault("sector_weights", {s: sector_weight_rows(s, BROAD_WEIGHTS if s == "SPY" else FUND_WEIGHTS)
                                      for s, p in profiles.items() if p["isEtf"]})
+    kw.setdefault("funds", {s: fund_row(s) for s, p in profiles.items() if p["isEtf"]})
     return FakeClient(prices, profiles=profiles, quotes={stock: quote_row(stock), "SPY": quote_row("SPY")},
                       earnings={stock: earnings if earnings is not None else earnings_rows(stock)},
                       dividends=dividends, **kw)

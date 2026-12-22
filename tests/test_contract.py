@@ -18,11 +18,12 @@ import contract
 import cross_section as XS
 import extended_hours as EH
 import fetch
+import funds as F
 import indicators as I
 import scenarios as SC
 from conftest import synthetic_bars
 from fakes import (ADJ, DIVIDENDS, ECON, FULL, HOLIDAYS, MACRO_EVENTS, NEXT_EX_DATE, NOW, PEERS, SPY_NEXT_EX_DATE,
-                   earnings_history, macro_rows, market, profile_row, series)
+                   earnings_history, earnings_rows, macro_rows, market, profile_row, series)
 
 ROOT = Path(__file__).resolve().parents[1]
 SCHEMA = json.loads((ROOT / "contracts" / f"{contract.CONTRACT}.schema.json").read_text(encoding="utf-8"))
@@ -510,7 +511,41 @@ def test_an_etf_contract_carries_what_the_fund_holds():
     h = fund["holdings"]
     assert (h["source"], h["listed"], h["used"], h["weight"]) == ("issuer, 2026-10-15", 3, 2, None)      # one weight is missing
     assert h["rows"] == [{k: r[k] for k in contract.HOLDING_KEYS} for r in m["holdings"]["rows"]]
-    assert set(h["lifted_3m"]) | set(h["dragged_3m"]) == {"NVDA", "AVGO"}
+    assert set(h["lifted_3m"]) | set(h["dragged_3m"]) == {"NVDA", "AVGO"} and fund["holdings_reason"] is None
+
+
+def test_an_etf_contract_says_what_kind_of_fund_it_is_and_when_its_holdings_report(stock):
+    """3.7: company.fund, event.holdings and horizons.*.holdings_reporting; null for a stock, whose own fields stay."""
+    fake = market(stock="QQQ", stock_start="1999-03-10", profile=profile_row("QQQ", "Technology", "1999-03-10", etf=True),
+                  prices={"NVDA": series("2018-06-19", seed=51), "AVGO": series("2018-06-19", seed=52)})
+    fake.earnings.update(NVDA=earnings_history("NVDA"), AVGO=earnings_rows("AVGO"))        # in 9 and in 11 sessions
+    runs = both(fake, "QQQ", holdings=XS.parse_holdings("NVDA:8.9,AVGO:4"), holdings_source="issuer, 2026-10-15")
+    c = contract.build(*runs)
+    assert validate(c, SCHEMA) == []
+    assert c["company"]["fund"] == {"asset": "equity", "daily_reset": False, "inverse": False, "futures": False, "read": ["volume"]}
+    nvda, avgo = c["event"]["holdings"]["rows"]
+    want = runs[0]["event_risk"]["holdings"]["rows"][0]
+    assert nvda == {**{k: want[k] for k in contract.REPORT_KEYS}, "trading_days_to": 9} and nvda["date"] == "2026-10-29"
+    assert (avgo["symbol"], avgo["trading_days_to"], avgo["fund_effect"]) == ("AVGO", 11, None)
+    assert c["event"]["holdings"]["source"] == "issuer, 2026-10-15" and c["event"]["holdings"]["no_date"] == []
+    assert [c["horizons"][h]["holdings_reporting"]["symbols"] for h in ("swing", "position")] == [["NVDA"], ["NVDA", "AVGO"]]
+    assert c["event"]["next_earnings"] is None and c["horizons"]["swing"]["earnings_within_horizon"] is None
+
+    bare = contract.build(*both(market(stock="QQQ", stock_start="1999-03-10",
+                                       profile=profile_row("QQQ", "Technology", "1999-03-10", etf=True)), "QQQ"))
+    assert validate(bare, SCHEMA) == [] and bare["event"]["holdings"] is None and bare["horizons"]["swing"]["holdings_reporting"] is None
+    assert bare["cross_section"]["fund"]["holdings"] is None
+    assert bare["cross_section"]["fund"]["holdings_reason"] == "no reader for the lists of Example Funds"
+    mine = stock[2]
+    assert mine["company"]["fund"] is None and mine["event"]["holdings"] is None
+    assert {mine["horizons"][h]["holdings_reporting"] for h in ("swing", "position")} == {None}
+
+
+def test_the_schema_knows_every_kind_of_fund():
+    kinds = {F.kind({"industry": f"Asset Management - {group}"}, {"name": name, "assetClass": cls})["asset"]
+             for group, name, cls in (("", "x", "Equity"), ("Global", "x", "Equity"), ("Bonds", "x", ""), ("", "x", "Commodities"),
+                                      ("Cryptocurrency", "x", ""), ("", "VIX fund", ""), ("", "x", ""))}
+    assert kinds == set(SCHEMA["properties"]["company"]["properties"]["fund"]["properties"]["asset"]["enum"])
 
 
 def test_contract_without_the_peer_etfs():

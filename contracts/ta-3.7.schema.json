@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "ta-3.7",
   "title": "Technical analysis contract ta-3.7",
-  "description": "The stable summary of one stock's swing and position runs that other tools read, built by scripts/contract.py. Within a major version fields are only ever added; renaming or removing one means a new major version. 1.1 adds event.last_earnings, event.days_since_last_earnings, event.last_earnings_move and the kind of each scenario target. 1.2 adds levels_note, range_95 and the volatility-band stop and target with calibrated touch rates in stops_ref; the support/resistance zones are reference only. 2.0 removes event.eps_estimated: the contract carries no fundamentals. 2.1 adds data_quality.calendar_source, the dividend and macro blocks, trend.sma100 (a context line, not part of the SMA stack) and, per horizon, ex_dividend_within_horizon, macro_within_horizon and macro_complete; trading-day counts (event.trading_days_to, data_quality.business_days_behind) now count NYSE sessions, exchange holidays excluded. 3.0 removes every score: the per-horizon bias (weighted score, label, confidence), pillars and weights_used, the pillar of each signal or pattern and context_only.scored; the contract carries no scores, ratings or bias. 3.1 adds volatility.squeeze_last_release, the last bar the squeeze switched off (its date, bars ago, direction and how many bars the squeeze had lasted). 3.2 adds, per horizon, current_zone (the zone the last close is in, which is on neither side), each zone's last_break and holds_since_break, and the price_location state inside_zone; zones may be up to 1.5 ATR wide and a break now cancels one hold in the score. 3.3 adds trend.structure and weekly.structure (the swing structure of the daily and the weekly chart: whether the last swing highs and lows are higher or lower, and the price that ends the sequence), per horizon trendlines (the up line along the swing lows and the down line along the swing highs of the levels window), and at_level / level on candlestick patterns (the key zone the pattern formed at); zone sources may now name weekly_pivot_high / weekly_pivot_low (swings of the weekly chart, candidates for both horizons) and round_number, a side short of three zones may list round-number zones (marked round_fill), and conflicts may list trend_vs_structure. 3.4 changes how price-action setups are measured and adds what a chart reader asks of them: every setup is entered on a stop beyond its signal bar on the next bar (a price-action pattern's fired_date is its signal bar; its statistics and baselines run from that entry; a setup whose next bar did not trigger is not in patterns but in context_only.lapsed_setups), each price-action pattern carries entry, signal_bar, variant, at_level / level, range_third and line, the library adds range H2 / L2, double tops and bottoms, major trend reversals and breakouts with follow-through (wedges now use the ATR ZigZag swings of the key levels), context_only adds pa_state_pending (the state now needs three bars in a row to change), climax, breakout_mode, last_breakout, last_wedge, last_double and last_mtr, and each trendline carries its channel_line. 3.5 only adds fields and changes no reading: per horizon fibonacci (the retracements and extensions of the levels window's main leg) and chart_patterns (head and shoulders, triangles and flags: those forming, the recent breaks and what came of them, the statistics of the fresh ones), extended_hours (the last after-hours or pre-market price against the close, with a warning in warnings once it is more than one ATR away) and per horizon extended_hours_passed (the horizon's prices that move has already passed). 3.6 adds no field and changes no reading: chart_patterns finds more kinds (double_top, double_bottom, triple_top, triple_bottom, rectangle, rising_wedge, falling_wedge, cup_handle), so kind, the point labels and the ids (cp_double_top, cp_double_bottom, cp_triple_top, cp_triple_bottom, cp_rectangle_up, cp_rectangle_down, cp_rising_wedge, cp_falling_wedge, cp_cup_handle) take new values. 3.7 adds cross_section and changes no existing field: the place of the symbol's sector among the 11 SPDR sector ETFs, the equal-weight S&P 500 and small caps against SPY as breadth proxies, and for an ETF the sectors and largest holdings inside it. It is context: nothing else is computed from it. Ex-dividend dates and macro events are context. Horizon-independent blocks sit at the top, the rest under horizons.swing / horizons.position. Prices are split-adjusted closes; fractions are decimals (0.05 = 5%); null means missing, never estimated.",
+  "description": "The stable summary of one stock's swing and position runs that other tools read, built by scripts/contract.py. Within a major version fields are only ever added; renaming or removing one means a new major version. 1.1 adds event.last_earnings, event.days_since_last_earnings, event.last_earnings_move and the kind of each scenario target. 1.2 adds levels_note, range_95 and the volatility-band stop and target with calibrated touch rates in stops_ref; the support/resistance zones are reference only. 2.0 removes event.eps_estimated: the contract carries no fundamentals. 2.1 adds data_quality.calendar_source, the dividend and macro blocks, trend.sma100 (a context line, not part of the SMA stack) and, per horizon, ex_dividend_within_horizon, macro_within_horizon and macro_complete; trading-day counts (event.trading_days_to, data_quality.business_days_behind) now count NYSE sessions, exchange holidays excluded. 3.0 removes every score: the per-horizon bias (weighted score, label, confidence), pillars and weights_used, the pillar of each signal or pattern and context_only.scored; the contract carries no scores, ratings or bias. 3.1 adds volatility.squeeze_last_release, the last bar the squeeze switched off (its date, bars ago, direction and how many bars the squeeze had lasted). 3.2 adds, per horizon, current_zone (the zone the last close is in, which is on neither side), each zone's last_break and holds_since_break, and the price_location state inside_zone; zones may be up to 1.5 ATR wide and a break now cancels one hold in the score. 3.3 adds trend.structure and weekly.structure (the swing structure of the daily and the weekly chart: whether the last swing highs and lows are higher or lower, and the price that ends the sequence), per horizon trendlines (the up line along the swing lows and the down line along the swing highs of the levels window), and at_level / level on candlestick patterns (the key zone the pattern formed at); zone sources may now name weekly_pivot_high / weekly_pivot_low (swings of the weekly chart, candidates for both horizons) and round_number, a side short of three zones may list round-number zones (marked round_fill), and conflicts may list trend_vs_structure. 3.4 changes how price-action setups are measured and adds what a chart reader asks of them: every setup is entered on a stop beyond its signal bar on the next bar (a price-action pattern's fired_date is its signal bar; its statistics and baselines run from that entry; a setup whose next bar did not trigger is not in patterns but in context_only.lapsed_setups), each price-action pattern carries entry, signal_bar, variant, at_level / level, range_third and line, the library adds range H2 / L2, double tops and bottoms, major trend reversals and breakouts with follow-through (wedges now use the ATR ZigZag swings of the key levels), context_only adds pa_state_pending (the state now needs three bars in a row to change), climax, breakout_mode, last_breakout, last_wedge, last_double and last_mtr, and each trendline carries its channel_line. 3.5 only adds fields and changes no reading: per horizon fibonacci (the retracements and extensions of the levels window's main leg) and chart_patterns (head and shoulders, triangles and flags: those forming, the recent breaks and what came of them, the statistics of the fresh ones), extended_hours (the last after-hours or pre-market price against the close, with a warning in warnings once it is more than one ATR away) and per horizon extended_hours_passed (the horizon's prices that move has already passed). 3.6 adds no field and changes no reading: chart_patterns finds more kinds (double_top, double_bottom, triple_top, triple_bottom, rectangle, rising_wedge, falling_wedge, cup_handle), so kind, the point labels and the ids (cp_double_top, cp_double_bottom, cp_triple_top, cp_triple_bottom, cp_rectangle_up, cp_rectangle_down, cp_rising_wedge, cp_falling_wedge, cp_cup_handle) take new values. 3.7 adds cross_section and changes no existing field: the place of the symbol's sector among the 11 SPDR sector ETFs, the equal-weight S&P 500 and small caps against SPY as breadth proxies, and for an ETF the sectors and largest holdings inside it. It also reads an ETF as a basket: company.fund says what kind of fund it is and which readings need care because of it, event.holdings and, per horizon, holdings_reporting say when its largest holdings report earnings. All of it is context: nothing else is computed from it. Ex-dividend dates and macro events are context. Horizon-independent blocks sit at the top, the rest under horizons.swing / horizons.position. Prices are split-adjusted closes; fractions are decimals (0.05 = 5%); null means missing, never estimated.",
   "type": "object",
   "additionalProperties": false,
   "required": ["contract", "config_hash", "ticker", "generated_at", "as_of", "as_of_basis", "data_source", "last_close",
@@ -25,13 +25,27 @@
     "atr14": {"$ref": "#/$defs/num"},
     "company": {
       "type": "object", "additionalProperties": false,
-      "required": ["name", "exchange", "sector", "industry", "currency", "is_etf", "sector_etf", "benchmark",
+      "required": ["name", "exchange", "sector", "industry", "currency", "is_etf", "fund", "sector_etf", "benchmark",
                    "history_first_date", "history_bars"],
       "properties": {
         "name": {"$ref": "#/$defs/str"}, "exchange": {"$ref": "#/$defs/str"}, "sector": {"$ref": "#/$defs/str"},
         "industry": {"$ref": "#/$defs/str"}, "currency": {"$ref": "#/$defs/str"}, "is_etf": {"type": "boolean"},
         "sector_etf": {"$ref": "#/$defs/str"}, "benchmark": {"$ref": "#/$defs/str"},
-        "history_first_date": {"$ref": "#/$defs/str"}, "history_bars": {"type": ["integer", "null"]}
+        "history_first_date": {"$ref": "#/$defs/str"}, "history_bars": {"type": ["integer", "null"]},
+        "fund": {
+          "type": ["object", "null"], "additionalProperties": false,
+          "description": "3.7: what kind of fund an ETF is; null for a stock",
+          "required": ["asset", "daily_reset", "inverse", "futures", "read"],
+          "properties": {
+            "asset": {"enum": ["equity", "foreign_equity", "bond", "commodity", "crypto", "volatility", null],
+                      "description": "what is inside; null when FMP does not say"},
+            "daily_reset": {"type": "boolean", "description": "a leveraged or inverse fund: its multiple holds for one day, so over weeks its price drifts away from what it follows"},
+            "inverse": {"type": "boolean", "description": "it rises when what it follows falls: a bullish chart of the fund is a bearish one of that"},
+            "futures": {"type": "boolean", "description": "a commodity, crypto or volatility fund that holds futures and rolls them over"},
+            "read": {"type": "array", "items": {"enum": ["reset", "inverse", "not_stocks", "gaps", "roll", "volume"]},
+                     "description": "which readings need care: reset and inverse as above; not_stocks = no sector and no holdings to read, relative strength vs SPY is rotation between asset classes; gaps = what it follows trades while the US market is closed, so opening gaps are routine; roll = old prices do not compare with spot; volume = the fund's price follows its holdings, so its own volume is a weak confirmation"}
+          }
+        }
       }
     },
     "data_quality": {
@@ -98,22 +112,24 @@
                                    "participation_6m": {"$ref": "#/$defs/participation"}}},
         "fund": {"type": ["object", "null"], "additionalProperties": false,
                  "description": "ETFs and funds only: what is inside",
-                 "required": ["sectors", "weight_above_sma50", "weight_above_sma200", "weight_beating_spy_3m", "weight_beating_spy_6m", "holdings"],
+                 "required": ["sectors", "weight_above_sma50", "weight_above_sma200", "weight_beating_spy_3m", "weight_beating_spy_6m", "holdings",
+                              "holdings_reason"],
                  "properties": {"sectors": {"type": "array", "items": {"type": "object", "additionalProperties": false,
                                             "required": ["sector", "etf", "weight"],
                                             "properties": {"sector": {"type": "string"}, "weight": {"type": "number"},
                                                            "etf": {"$ref": "#/$defs/str", "description": "null outside the 11 sectors (cash, bonds)"}}}},
-                                "weight_above_sma50": {"$ref": "#/$defs/num", "description": "share of the fund in sectors whose ETF is above its 50-day SMA"},
+                                "weight_above_sma50": {"$ref": "#/$defs/num", "description": "share of the fund in sectors whose ETF is above its 50-day SMA; this and the next three are null when less than half of the fund is in the 11 sectors (bonds, a commodity, crypto) and for a leveraged or inverse fund"},
                                 "weight_above_sma200": {"$ref": "#/$defs/num"},
                                 "weight_beating_spy_3m": {"$ref": "#/$defs/num"}, "weight_beating_spy_6m": {"$ref": "#/$defs/num"},
-                                "holdings": {"$ref": "#/$defs/fund_holdings"}}}
+                                "holdings": {"$ref": "#/$defs/fund_holdings"},
+                                "holdings_reason": {"$ref": "#/$defs/str", "description": "why holdings is null, e.g. a fund whose ten largest holdings are only a few percent of it"}}}
       }
     },
     "event": {
       "type": "object", "additionalProperties": false,
       "required": ["available", "reason", "next_earnings", "calendar_days", "trading_days_to",
                    "last_earnings", "days_since_last_earnings", "last_earnings_move",
-                   "reactions_n", "median_abs_move", "mean_abs_move"],
+                   "reactions_n", "median_abs_move", "mean_abs_move", "holdings"],
       "properties": {
         "available": {"type": "boolean"},
         "reason": {"$ref": "#/$defs/str", "description": "why not, e.g. an ETF or a restricted plan"},
@@ -125,7 +141,23 @@
         "last_earnings_move": {"$ref": "#/$defs/num", "description": "two-day move around the latest report; null while the bar after it is missing"},
         "reactions_n": {"type": ["integer", "null"]},
         "median_abs_move": {"$ref": "#/$defs/num", "description": "median absolute two-day move around past reports"},
-        "mean_abs_move": {"$ref": "#/$defs/num"}
+        "mean_abs_move": {"$ref": "#/$defs/num"},
+        "holdings": {
+          "type": ["object", "null"], "additionalProperties": false,
+          "description": "3.7: an ETF has no report of its own (available stays false); this is when its largest holdings report next, first date first. null for a stock and for a fund without a list to measure. Which of them fall inside a horizon is under horizons.*",
+          "required": ["source", "rows", "no_date"],
+          "properties": {
+            "source": {"type": "string", "description": "where the list of holdings comes from, with its date"},
+            "no_date": {"$ref": "#/$defs/strings", "description": "holdings without an upcoming date in FMP's data"},
+            "rows": {"type": "array", "items": {"type": "object", "additionalProperties": false,
+                     "required": ["symbol", "weight", "date", "calendar_days", "trading_days_to", "median_abs_move", "reactions_n", "fund_effect"],
+                     "properties": {"symbol": {"type": "string"}, "weight": {"$ref": "#/$defs/num"}, "date": {"type": "string"},
+                                    "calendar_days": {"type": "integer"}, "trading_days_to": {"type": "integer"},
+                                    "median_abs_move": {"$ref": "#/$defs/num", "description": "the holding's own median absolute two-day move around past reports"},
+                                    "reactions_n": {"type": "integer"},
+                                    "fund_effect": {"$ref": "#/$defs/num", "description": "weight x median_abs_move: how far the fund goes when only this holding makes its usual move; an estimate without a direction, null below 8 past reports"}}}}
+          }
+        }
       }
     },
     "dividend": {
@@ -401,7 +433,7 @@
     },
     "fund_holdings": {
       "type": ["object", "null"], "additionalProperties": false,
-      "description": "the fund's largest holdings, from the list given to analyze.py --holdings; null without one",
+      "description": "the fund's largest holdings, from the list its issuer publishes (or the one given to analyze.py --holdings), with their FMP bars; null without a list to measure",
       "required": ["source", "listed", "used", "weight", "above_sma50", "with_sma50", "above_sma200", "with_sma200",
                    "up_20d", "fund_return_20d", "contribution_20d", "lifted_20d", "dragged_20d",
                    "up_3m", "fund_return_3m", "contribution_3m", "lifted_3m", "dragged_3m", "rows"],
@@ -681,7 +713,7 @@
       "type": "object", "additionalProperties": false,
       "required": ["horizon_days", "stat_horizons", "conflicts", "price_location", "current_zone",
                    "supports", "resistances", "levels_window", "trendlines", "fibonacci", "levels_note", "bull", "bear",
-                   "range_1sd", "range_95", "stops_ref", "earnings_within_horizon", "ex_dividend_within_horizon",
+                   "range_1sd", "range_95", "stops_ref", "earnings_within_horizon", "holdings_reporting", "ex_dividend_within_horizon",
                    "macro_within_horizon", "macro_complete", "signals", "patterns", "chart_patterns", "extended_hours_passed"],
       "properties": {
         "horizon_days": {"type": ["integer", "null"], "description": "primary statistics horizon in trading days"},
@@ -721,6 +753,9 @@
                       "description": "reference stops from the risk module; position sizing is the caller's job",
                       "properties": {"long": {"$ref": "#/$defs/stops"}, "short": {"$ref": "#/$defs/stops"}}},
         "earnings_within_horizon": {"type": ["boolean", "null"]},
+        "holdings_reporting": {"type": ["object", "null"], "additionalProperties": false, "required": ["symbols", "weight"],
+                               "description": "3.7: an ETF's largest holdings that report inside the horizon (event.holdings) and the share of the fund they are; null for a stock and for a fund without a list to measure",
+                               "properties": {"symbols": {"$ref": "#/$defs/strings"}, "weight": {"$ref": "#/$defs/num"}}},
         "ex_dividend_within_horizon": {"type": ["boolean", "null"], "description": "the next ex-dividend date is at most horizon_days NYSE sessions away; null when unknown (none announced, or no dividend data); false for a symbol that pays none"},
         "macro_within_horizon": {"type": ["array", "null"], "items": {"$ref": "#/$defs/macro_brief"},
                                  "description": "tier 1-2 macro events at most horizon_days NYSE sessions away, each with its date, New York time and timing; null when the economic calendar is unavailable (restricted, failed or without US rows)"},

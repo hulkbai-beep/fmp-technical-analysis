@@ -1,7 +1,13 @@
 """Data layer tests: chunked fetch, validation, module skips and the client's cache rules (no network)."""
+import http.client
+import io
 import json
 import os
+import ssl
+import urllib.error
+import urllib.request
 from datetime import date, datetime
+from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
 import numpy as np
@@ -144,8 +150,8 @@ def test_etf_skips_earnings_and_sector():
     assert set(out["skipped"]) == {"earnings", "sector"}
     assert out["spy"] is not None
     # profile, quote, holidays, QQQ's history, its dividends, SPY, ^VIX, the economic calendar, 2 x extended hours,
-    # then the cross-section: 11 sector ETFs, RSP, IWM and the fund's sector weights
-    assert out["calls"] == 3 + len(fake.calls_to(FULL, "QQQ")) + len(fake.calls_to(ADJ, "QQQ")) + 4 + 2 + 14 == 27
+    # then the cross-section: 11 sector ETFs, RSP, IWM, what FMP says about the fund and its sector weights
+    assert out["calls"] == 3 + len(fake.calls_to(FULL, "QQQ")) + len(fake.calls_to(ADJ, "QQQ")) + 4 + 2 + 15 == 28
     assert fake.calls_to(DIVIDENDS, "QQQ") and not fake.calls_to(DIVIDENDS, "SPY")     # ETFs pay dividends too
 
 
@@ -155,8 +161,8 @@ def test_spy_as_ticker_reuses_its_own_bars_as_benchmark():
     out = fetch.load_all(fake, "SPY", now=NOW)
     bench_from = day(NOW.tz_localize(None).normalize() - pd.DateOffset(years=C.BENCHMARK_YEARS))
     assert not [p for p in fake.calls_to(ADJ, "SPY") if p["from"] == bench_from]
-    assert out["calls"] == 26     # profile, quote, holidays, 2 x /full, 2 x /dividend-adjusted, dividends, ^VIX, macro,
-                                  # 2 x extended hours, 14 for the cross-section
+    assert out["calls"] == 27     # profile, quote, holidays, 2 x /full, 2 x /dividend-adjusted, dividends, ^VIX, macro,
+                                  # 2 x extended hours, 15 for the cross-section
     assert len(fake.calls_to(DIVIDENDS, "SPY")) == 1
     # the very bars the regime uses (split-adjusted close; adj_close for returns)
     pd.testing.assert_frame_equal(out["spy"], out["bars"])
@@ -734,6 +740,81 @@ def test_earnings_follow_the_session_rule(client):
     client._now_ny = lambda: _ny("2026-10-16T16:30")             # after the close: actuals may be new
     client.get("earnings", **params)
     assert client.stats["network_calls"] == 2
+
+
+# ---------------------------------------------------------------------------- a file from another site
+LIST_URL = "https://funds.example.com/list.csv"
+
+
+@pytest.fixture
+def site(monkeypatch):
+    """What client.download() meets: `replies` (bodies, or errors to raise) in, the requests and their handlers out."""
+    site = SimpleNamespace(replies=[], requests=[], handlers=[])
+
+    def build_opener(*handlers):
+        site.handlers = handlers
+
+        def open_(request, timeout):
+            site.requests.append(request)
+            reply = site.replies.pop(0)
+            if isinstance(reply, Exception):
+                raise reply
+            return io.BytesIO(reply)
+        return SimpleNamespace(open=open_)
+
+    monkeypatch.setattr(fmp_client.urllib.request, "build_opener", build_opener)
+    return site
+
+
+def test_a_file_from_another_site_is_fetched_once_a_day_and_without_the_key(client, site, tmp_path, monkeypatch):
+    monkeypatch.setenv("FMP_TLS_VERIFY", "0")                       # a proxy setting: it does not reach other sites
+    site.replies = [b"one", b"two", b"three"]
+    client._now_ny = lambda: _ny("2026-10-16T18:00")
+    assert client.download(LIST_URL) == b"one"
+    path, = tmp_path.iterdir()
+    os.utime(path, (_ny("2026-10-16T18:00").timestamp(),) * 2)
+    assert client.download(LIST_URL) == b"one" and len(site.requests) == 1
+    client._now_ny = lambda: _ny("2026-10-17T18:01")
+    assert client.download(LIST_URL) == b"two"
+    client.refresh = True
+    assert client.download(LIST_URL) == b"three"
+    for r in site.requests:
+        assert r.full_url == LIST_URL and dict(r.header_items()) == {"User-agent": fmp_client.DOWNLOAD_AGENT, "Accept": "*/*"}
+    assert client.urls == [] and client.stats == {"network_calls": 0, "cache_hits": 0}              # no request to FMP
+    tls = next(h for h in site.handlers if isinstance(h, urllib.request.HTTPSHandler))._context
+    assert tls.verify_mode == ssl.CERT_REQUIRED and tls.check_hostname
+
+
+@pytest.mark.parametrize("error, says", [
+    (urllib.error.HTTPError(LIST_URL, 403, "Forbidden", {}, None), "funds.example.com answered HTTP 403"),
+    (urllib.error.URLError("no route"), r"no file from funds.example.com \(no route\)"),
+    (TimeoutError(), r"no file from funds.example.com \(TimeoutError\)"),
+    (http.client.IncompleteRead(b"x"), r"no file from funds.example.com \(IncompleteRead\)"),
+    (b"x" * 11, "the file from funds.example.com is larger than"),
+])
+def test_a_file_that_does_not_come_stops_nothing_else(client, site, tmp_path, monkeypatch, error, says):
+    monkeypatch.setattr(fmp_client, "DOWNLOAD_MAX_BYTES", 10)
+    site.replies = [error]
+    with pytest.raises(fmp_client.FMPError, match=says):
+        client.download(LIST_URL)
+    assert len(site.requests) == 1 and list(tmp_path.iterdir()) == []                # one try, nothing kept
+    assert client.unreachable is None and client.errors == client.restricted == []
+    assert client.get("profile", symbol="ACME")                                      # FMP is still asked
+
+
+def test_only_https_and_only_the_site_that_was_asked(client, site):
+    for url in ("http://funds.example.com/list.csv", "file:///etc/passwd", "list.csv"):
+        with pytest.raises(fmp_client.FMPError, match="not an https address"):
+            client.download(url)
+    assert site.requests == []
+    asked, rule = urllib.request.Request(LIST_URL), fmp_client._SameHost()
+    assert rule.redirect_request(asked, None, 302, "", {}, "https://funds.example.com/new.csv").full_url.endswith("/new.csv")
+    for to in ("https://example.org/list.csv", "http://funds.example.com/list.csv", "https://funds.example.com.example.org/x"):
+        with pytest.raises(fmp_client.FMPError, match="funds.example.com redirects to another site"):
+            rule.redirect_request(asked, None, 302, "", {}, to)
+    site.replies = [b"x"]
+    client.download(LIST_URL)
+    assert any(isinstance(h, fmp_client._SameHost) for h in site.handlers)
 
 
 # ---------------------------------------------------------------------------- extended-hours price

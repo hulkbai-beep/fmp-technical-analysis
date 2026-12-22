@@ -419,28 +419,67 @@ def _trading_days_note(calendar) -> str:
             f"(exchange calendar: {calendar.source})")
 
 
+def _next_report(ctx, upcoming) -> dict | None:
+    """The first of `upcoming` (_split_earnings) with its distance from as_of, exchange holidays not counted."""
+    if not upcoming:
+        return None
+    as_of, day = R.as_of(ctx), upcoming[0][0]
+    holidays = getattr(ctx.get("calendar"), "holidays_array", None)
+    td = int(np.busday_count(as_of.date(), day.date(), holidays=[] if holidays is None else holidays))
+    return {"date": iso(day), "calendar_days": (day - as_of).days, "trading_days_est": td}
+
+
+def _holding_reports(ctx, horizon_days: int) -> dict:
+    """What earnings mean for a fund: it reports nothing itself, but its largest holdings do. For each of them the next
+    report, the median two-day move around its past ones and `fund_effect`, that move times its weight: how far the fund
+    goes when only this holding moves by its usual amount (None below C.EARNINGS_REACTIONS_MIN past reports: too few to
+    call it usual). `within` sums up those inside the horizon. Unavailable without a list of holdings to measure
+    (cross_section.fund.holdings says why, and names the holdings without current bars)."""
+    held, rows, undated = ctx.get("holdings") or {}, [], []
+    for h in held.get("rows") or []:
+        bars = R.cut(ctx, (held.get("frames") or {}).get(h["symbol"]))
+        if bars is None:
+            continue
+        past, upcoming = _split_earnings({**ctx, "earnings": held["reports"].get(h["symbol"])})
+        report = _next_report(ctx, upcoming)
+        if report is None:
+            if (ctx["bars"].index > bars.index[-1]).sum() <= C.STALE_BDAYS:
+                undated.append(h["symbol"])
+            continue
+        moves = [abs(it["move"]) for it in _reactions(bars, past) if it["move"] is not None]
+        median = num(np.median(moves)) if moves else None
+        usual = len(moves) >= C.EARNINGS_REACTIONS_MIN and h["weight"] is not None
+        rows.append({**h, **report, "within_horizon": report["trading_days_est"] <= horizon_days, "reactions_n": len(moves),
+                     "median_abs_move": median, "fund_effect": median * h["weight"] if usual else None})
+    if not rows:
+        return {"available": False, "reason": held.get("reason") or "no report dates for its largest holdings"}
+    rows.sort(key=lambda r: (r["date"], -(r["weight"] or 0.0)))
+    inside = [r for r in rows if r["within_horizon"]]
+    weighted = all(r["weight"] is not None for r in inside)
+    return {"available": True, "source": held["source"], "horizon_days": horizon_days, "rows": rows, "no_date": undated,
+            "within": {"symbols": [r["symbol"] for r in inside],
+                       "weight": sum(r["weight"] for r in inside) if weighted else None}}
+
+
 def build_event_risk(ctx) -> dict:
     """J: next earnings date (calendar days, and trading days excluding the exchange holidays of
-    ctx["calendar"] when there is one), past earnings reactions, horizon flag."""
+    ctx["calendar"] when there is one), past earnings reactions, horizon flag. An ETF has none of its own; `holdings` has
+    those of its largest holdings (_holding_reports)."""
+    hz = ctx.get("hz") or C.HORIZONS[ctx.get("horizon", C.DEFAULT_HORIZON)]
     if ctx.get("is_etf"):
-        return {"available": False, "reason": "ETF: earnings module skipped", "notes": []}
+        return {"available": False, "reason": "ETF: earnings module skipped", "notes": [],
+                "holdings": _holding_reports(ctx, hz["primary"])}
     if not ctx.get("earnings"):
         return {"available": False, "notes": [],
                 "reason": R.skip_reason(ctx, ("earnings",), "no earnings data")}
     notes: list[str] = []
-    hz = ctx.get("hz") or C.HORIZONS[ctx.get("horizon", C.DEFAULT_HORIZON)]
     as_of = R.as_of(ctx)
     past, upcoming = _split_earnings(ctx)
-    calendar = ctx.get("calendar")
-    holidays = getattr(calendar, "holidays_array", None)
 
-    next_e = within = per_h = None
-    if upcoming:
-        d = upcoming[0][0]
-        td = int(np.busday_count(as_of.date(), d.date(), holidays=[] if holidays is None else holidays))
-        next_e = {"date": iso(d), "calendar_days": (d - as_of).days, "trading_days_est": td}
-        within = td <= hz["primary"]
-        per_h = {str(h): td <= h for h in hz["stat_horizons"]}
+    next_e, within, per_h = _next_report(ctx, upcoming), None, None
+    if next_e:
+        within = next_e["trading_days_est"] <= hz["primary"]
+        per_h = {str(h): next_e["trading_days_est"] <= h for h in hz["stat_horizons"]}
     else:
         notes.append("no upcoming earnings date in the data")
 
@@ -466,6 +505,6 @@ def build_event_risk(ctx) -> dict:
                       "mean_abs_move": num(moves.mean()) if len(moves) else None,
                       "items": items},
         "method": EARNINGS_METHOD,
-        "trading_days_note": _trading_days_note(calendar),
+        "trading_days_note": _trading_days_note(ctx.get("calendar")),
         "notes": notes,
     }

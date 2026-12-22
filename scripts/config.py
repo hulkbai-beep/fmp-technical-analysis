@@ -49,6 +49,15 @@ SECTOR_ETF = {
     "Utilities": "XLU",
     "Communication Services": "XLC",
 }
+SECTOR_ALIASES = {                # GICS names, which FMP gives for iShares funds and iShares in its own lists -> FMP's names
+    "Information Technology": "Technology",
+    "Financials": "Financial Services",
+    "Health Care": "Healthcare",
+    "Consumer Discretionary": "Consumer Cyclical",
+    "Consumer Staples": "Consumer Defensive",
+    "Materials": "Basic Materials",
+    "Communication": "Communication Services",
+}
 EQUAL_WEIGHT = "RSP"              # the S&P 500 with equal weights ...
 SMALL_CAP = "IWM"                 # ... and the Russell 2000: read against SPY in place of advance-decline data, which FMP lacks
 
@@ -115,7 +124,11 @@ HIGH_52W_BARS = 252
 XS_FLAT = 0.01                    # returns closer than this (1 percentage point) count as "in line"
 XS_MIN_SECTORS = 8                # rank the sector ETFs only when at least this many of the 11 have data
 XS_MAIN_SECTOR = 0.5              # a fund is read against the sector that holds at least this share of its weight
-XS_MAX_HOLDINGS = 15              # holdings read from --holdings (the largest first); one request each
+XS_TOP_HOLDINGS = 10              # a fund's largest holdings read from its issuer's list; two requests each (bars, reports)
+XS_MAX_HOLDINGS = 15              # holdings read from --holdings (the largest first)
+XS_MIN_HELD = 0.25                # an issuer's list is used when those with bars hold at least this share of the fund
+XS_LIST_MAX_AGE_DAYS = 60         # ... and it is not older than this (Vanguard publishes month-ends, two weeks later)
+XS_PRICE_TOL = 0.05               # ... and FMP's close is within this of the list's price, else it is another company's ticker
 XS_MOVERS = 3                     # holdings named as having lifted or dragged the fund most
 XS_WINDOW = {"swing": "3m", "position": "6m"}   # the RS_WINDOWS entry the chart card opens with and the summary line names
 

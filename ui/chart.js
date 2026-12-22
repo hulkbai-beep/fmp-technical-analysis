@@ -2,7 +2,7 @@
 // libraries. TAChart.render(root, data) draws the header, the main chart (candles, SMAs, anchored
 // VWAPs, support/resistance zones, earnings and ex-dividend markers, the scheduled events after the
 // last candle, volume-profile sidebar, volume / RSI / RS sub-panels), the cross-section card (sector
-// ranks, breadth, what an ETF holds), chart 2 (price action after Al Brooks), chart 3 (candlestick
+// ranks, breadth, what an ETF holds and how to read an ETF), chart 2 (price action after Al Brooks), chart 3 (candlestick
 // patterns) and the side panels from the JSON that scripts/chart.py builds. Every number shown comes
 // from that JSON; this file only lays it out (weekly candles are precomputed too).
 (function (global) {
@@ -146,8 +146,18 @@
   }
 
   // ------------------------------------------------------------------ header and side panels
+  // an ETF is not read like a stock: meta.fund.read names the readings that need care (scripts/funds.py), and texts with a
+  // wording of their own take kindOf: "" a stock, "etf" a fund of stocks, "other" a fund of something else
+  const reads = (d, rule) => (d.meta?.fund?.read || []).includes(rule);
+  const kindOf = d => !d.meta?.is_etf ? "" : reads(d, "not_stocks") ? "other" : "etf";
+  const ruleHtml = (rule, a = []) => `<b>${esc(t("fd_" + rule))}</b> ${esc(t(`fd_${rule}_is`, ...a))}`;
+  const FUND_WARNINGS = ["reset", "inverse"];      // these change how the whole chart reads, so they stand above it
+
   function headerHtml(d) {
-    const m = d.meta || {}, k = d.key_numbers || {};
+    const m = d.meta || {}, k = d.key_numbers || {}, fund = m.fund || {}, held = d.events?.holdings;
+    const badges = !m.is_etf ? [] : [t("etf"), fund.asset && fund.asset !== "equity" ? tv("fd_kind_", fund.asset) : null,
+      fund.daily_reset ? t(fund.inverse ? "fd_kind_inverse" : "fd_kind_reset") : null].filter(Boolean);
+    const warnings = FUND_WARNINGS.filter(rule => reads(d, rule));
     const hz = m.horizon ? `${t(m.horizon)} · ${m.primary_horizon} ${I18N.lang() === "zh" ? "日" : "d"}` : "";
     const tile = (key, val, sub = "", cls = "") =>
       `<div class="ta-stat"><div class="k">${esc(key)}</div><div class="v ${cls}">${val}</div>${sub ? `<div class="s">${sub}</div>` : ""}</div>`;
@@ -164,10 +174,13 @@
     ];
     if (isNum(k.expected_move_1sd_pct)) tiles.push(tile(t("k_move", k.expected_move_horizon ?? m.primary_horizon), "±" + esc(fmtPct(k.expected_move_1sd_pct, 1))));
     if (ne) tiles.push(tile(t("k_next_e"), esc(ne.date), isNum(ne.calendar_days) ? esc(t("days_away", ne.calendar_days, ne.trading_days_est)) : ""));
+    if (held) tiles.push(tile(t("k_holdings"), esc(t("hr_count", held.within.symbols.length)),
+      esc(t("hr_tile", held.horizon_days, held.within.weight ? fmtPct(held.within.weight, 0) : ""))));
     return `<div class="ta-head"><h1 class="ta-ticker">${esc(m.ticker)}</h1>${m.name ? `<span class="ta-name">${esc(m.name)}</span>` : ""}
-        ${hz ? `<span class="ta-badge">${esc(hz)}</span>` : ""}${m.is_etf ? `<span class="ta-badge">${esc(t("etf"))}</span>` : ""}</div>
+        ${hz ? `<span class="ta-badge">${esc(hz)}</span>` : ""}${badges.map(x => `<span class="ta-badge">${esc(x)}</span>`).join("")}</div>
       <div class="ta-sub">${esc(t("as_of"))} ${esc(m.as_of)} · ${esc(t("source"))}: ${esc(m.data_source)}</div>
-      <div class="ta-stats">${tiles.join("")}</div>${eh?.alert ? extendedHtml(eh, m) : ""}`;
+      <div class="ta-stats">${tiles.join("")}</div>
+      ${warnings.length ? `<div class="ta-warn ta-eh">${warnings.map(rule => ruleHtml(rule)).join(" ")}</div>` : ""}${eh?.alert ? extendedHtml(eh, m) : ""}`;
   }
   // the extended-hours warning: the price has left the close every reading uses, and which of the run's own prices it has passed
   function extendedHtml(eh, m) {
@@ -356,6 +369,7 @@
     const ev = d.events || {};
     if ((ev.ex_dividends || []).length) items.push({ key: "exdiv", label: t("lg_exdiv"), color: "var(--muted)", sw: "box", title: t("exdiv_title") });
     if ((ev.macro || []).length) items.push({ key: "macro", label: t("lg_macro"), color: "var(--text)", sw: "dash", title: t("macro_title", ev.horizon_days, ev.macro_tier) });
+    if (ev.holdings?.within.symbols.length) items.push({ key: "holdings", label: t("lg_holdings"), color: "var(--text)", sw: "dash", title: t("holdings_title", ev.horizon_days) });
     if (d.extended_hours?.alert) items.push({ key: "extended", label: t("k_" + d.extended_hours.session), color: "var(--eh)", sw: "dash" });
     return items;
   }
@@ -463,6 +477,11 @@
     const nextD = nextOf("exdiv", ev.ex_dividends), nextE = nextOf("earnings", d.earnings_dates);
     const coming = (on("macro") ? ev.macro || [] : []).filter(m => ahead(m.trading_days_to)).map(m => ({ k: m.trading_days_to, date: m.date,
       name: tv("mc_", m.id), minor: m.tier > 1, tip: t("macro_tip", tv("mcl_", m.id), m.date, m.time_ny, m.trading_days_to) }));
+    // an ETF's largest holdings: one muted event for each date on which some of them report
+    const reports = new Map();
+    for (const r of (on("holdings") && ev.holdings?.rows || []).filter(r => ahead(r.trading_days_est))) reports.set(r.date, [...(reports.get(r.date) || []), r]);
+    for (const [date, rs] of reports) coming.push({ k: rs[0].trading_days_est, date, name: t("hr_event", rs.map(r => r.symbol)), minor: true,
+      tip: t("hr_tip", rs.map(r => isNum(r.weight) ? t("hr_weight", r.symbol, fmtPct(r.weight, 1)) : r.symbol).join(t("sep")), date, rs[0].trading_days_est) });
     if (ahead(nextD?.trading_days_to)) coming.push({ k: nextD.trading_days_to, date: nextD.date, name: t("lg_exdiv"), tip: exdivTip(nextD) });
     const narrow = W < 560, FW0 = !coming.length ? 0 : W >= 900 ? 128 : narrow ? 56 : 100;
     // panning back slides that area out to the right: the bars keep their width and more of them come into view
@@ -1322,29 +1341,29 @@
     return `<section class="ta-card ta-xs">
       <div class="ta-xhead">${title}<div class="ta-seg ta-xwin" role="group" aria-label="${esc(t("xs_window"))}">${Object.keys(X.windows).map(w =>
         `<button type="button" data-w="${esc(w)}">${esc(t("r_" + w))}</button>`).join("")}</div></div>
-      <p class="ta-small">${esc(t("xs_intro", d.meta?.is_etf))}</p>
+      <p class="ta-small">${esc(t("xs_intro", kindOf(d)))}</p>
       <dl class="ta-kv ta-xsum"></dl>
       <div class="ta-xgrid"><div class="ta-xsec"></div>
         <div class="ta-xbr"><h4>${esc(t("xs_br_head"))}</h4>${B.available ? '<div class="ta-readout"></div><div class="ta-chartbox"></div>'
           : `<p class="ta-small">${esc(t("unavailable"))}: ${esc(B.reason)}</p>`}<div class="ta-xhelp"></div></div></div>
-      ${fundHtml(X)}</section>`;
+      ${fundHtml(d)}</section>`;
   }
 
   // the parts of the card that follow the chosen window
   function fillCrossSection(st) {
     const X = st.data.cross_section, box = st.root.querySelector(".ta-xs");
     if (!X?.available) return;
-    const w = xsWindow(st), etf = st.data.meta?.is_etf;
+    const w = xsWindow(st), etf = kindOf(st.data);
     box.querySelectorAll(".ta-xwin button").forEach(b => { b.classList.toggle("on", b.dataset.w === w); b.setAttribute("aria-pressed", String(b.dataset.w === w)); });
-    box.querySelector(".ta-xsum").innerHTML = xsSummary(X, w, etf);
+    box.querySelector(".ta-xsum").innerHTML = xsSummary(X, w, etf, reads(st.data, "reset"));
     box.querySelector(".ta-xsec").innerHTML = sectorsHtml(X, w, etf);
-    box.querySelector(".ta-xhelp").innerHTML = helpHtml("xs_br", [t("xs_w_" + w)]);
+    box.querySelector(".ta-xhelp").innerHTML = helpHtml("xs_br", [t("xs_w_" + w), etf]);
     drawBreadth(st);
   }
 
   // this run's reading from the top down: the market, its breadth, the sector, the symbol against its sector. Each line opens
   // with what it says in words, the numbers behind it follow.
-  function xsSummary(X, w, etf) {
+  function xsSummary(X, w, etf, multiple) {
     const { equal_weight: eq, small_cap: sc } = X.breadth, m = X.market, own = X.own_sector, span = t("xs_w_" + w);
     const spy = eq["spy_return_" + w] ?? sc["spy_return_" + w], v200 = m.spy?.pct_vs_sma200, part = X.breadth["participation_" + w];
     const row = (key, lead, bits) => {
@@ -1357,13 +1376,13 @@
         m.vix ? t("xs_vix", fmtNum(m.vix.level, 1), isNum(m.vix.pctl_1y) ? fmtNum(m.vix.pctl_1y, 0) : "") : null]) +
       row(t("xs_k_breadth"), part ? t("xs_part_" + part) : null, [ratio("xs_br_equal", eq), ratio("xs_br_small", sc)]);
     const inside = insideRow(X, row);
-    if (!own) return top + row(t("xs_k_sector", etf), etf && !X.fund.sectors.length ? t("xs_no_weights") : t("xs_no_sector", etf), []) + inside;
+    if (!own) return top + row(t("xs_k_sector", etf), t(etf === "other" ? "xs_no_stocks" : etf && !X.fund.sectors.length ? "xs_no_weights" : "xs_no_sector", etf), []) + inside;
     const rank = own["rank_" + w], prev = own[`rank_${w}_prev`], both = own["sector_vs_spy_" + w] && own["symbol_vs_sector_" + w];
     return top + row(t("xs_k_sector", etf), etfName(own) + (isNum(rank) ? t("xs_comma") + t("xs_rank", rank, own.ranked) : ""),
       [own.basis === "itself" ? t("xs_itself") : isNum(own.weight) ? t("xs_share", fmtPct(own.weight, 0)) : null,
         isNum(rank) && isNum(prev) ? t("xs_moved", prev - rank, X.recent_bars) : null, vsText("SPY", own["rel_return_" + w]),
         own["phase_" + w] ? t("xs_stage", tv("xs_phase_", own["phase_" + w])) : null]) +
-      row(t("xs_k_symbol", etf), both ? t(`xs_c_${own["sector_vs_spy_" + w]}_${own["symbol_vs_sector_" + w]}`, etf) : null,
+      row(t("xs_k_symbol", etf), both ? t(`xs_c_${own["sector_vs_spy_" + w]}_${own["symbol_vs_sector_" + w]}`, etf) : multiple ? t("xs_no_multiple") : null,
         both ? [vsText(own.etf, own["symbol_rel_return_" + w]), vsText("SPY", X.symbol_vs_spy?.[w])] : []) + inside;
   }
   // an ETF from the inside: its largest holdings when they were given, else the sectors its weight sits in. Who moved it:
@@ -1403,20 +1422,34 @@
       <tbody>${body}</tbody></table></div><p class="ta-small">${esc(t("xs_counts", S.ranked, S["beating_spy_" + w], S.above_sma50, S.above_sma200) + byWeight)}</p>${help}`;
   }
 
-  // an ETF's largest holdings: how many are above their averages, and which ones moved the fund
-  function fundHtml(X) {
-    if (!X.fund) return "";
-    const H = X.fund.holdings, k = X.recent_bars, wrap = body => `<div class="ta-xfund"><h4>${esc(t("xs_fund_head"))}</h4>${body}</div>`;
-    if (!H) return wrap(`<p class="ta-small">${esc(t("xs_fund_why") + gap() + t("xs_fund_none"))}</p>`);
-    if (!H.available) return wrap(`<p class="ta-small">${esc(t("unavailable"))}: ${esc(H.reason)}</p>`);
-    const pct = v => `<td class="${pctCls(v)}">${esc(fmtPct(v, 1, true))}</td>`, names = xs => xs.join(t("sep"));
+  // an ETF: what to read differently from a stock, then its largest holdings: how many are above their averages, which ones
+  // moved the fund and when they report. Without a list to measure, why not.
+  function fundHtml(d) {
+    const X = d.cross_section, H = X.fund?.holdings, k = X.recent_bars, E = d.events?.holdings;
+    if (!H) return "";
+    const rules = [...(kindOf(d) === "etf" && !reads(d, "reset") ? ["reports"] : []), ...(d.meta.fund?.read || []).filter(rule => !FUND_WARNINGS.includes(rule))];
+    const wrap = body => `<div class="ta-xfund"><h4>${esc(t("fd_head"))}</h4>
+      <ul class="ta-list">${rules.map(rule => `<li>${ruleHtml(rule, [d.events?.horizon_days, !!E, H.code === "spread"])}</li>`).join("")}<li>${esc(t("fd_same"))}</li></ul>
+      <h4>${esc(t("xs_fund_head"))}</h4>${body}</div>`;
+    if (!H.available) return wrap(`<p class="ta-small">${esc(t("xs_none_" + H.code, H, fmtPct(H.weight, 0), fmtPct(H.usable, 0)))}</p>`);
+    const pct = v => `<td class="${pctCls(v)}">${esc(fmtPct(v, 1, true))}</td>`, names = xs => xs.join(t("sep")), due = new Map((E?.rows || []).map(r => [r.symbol, r]));
+    const report = r => r ? `<td title="${esc(t("hr_cell", r.date, r.trading_days_est, fmtPct(r.median_abs_move, 1), r.reactions_n))}">${r.within_horizon ? `<b>${esc(r.date.slice(5))}</b>` : esc(r.date.slice(5))}</td>` : "<td>–</td>";
     const body = H.rows.map(r => `<tr><td class="l"><b>${esc(r.symbol)}</b></td><td>${esc(fmtPct(r.weight, 1))}</td>${pct(r.return_20d)}
-      <td class="${pctCls(r.contribution_20d)}">${esc(isNum(r.contribution_20d) ? fmtSigned(r.contribution_20d * 100, 2) : "–")}</td>${pct(r.return_3m)}${pct(r.pct_vs_sma50)}${pct(r.pct_vs_sma200)}</tr>`).join("");
-    const note = t("xs_hold_sum", H.used, isNum(H.weight) ? fmtPct(H.weight, 0) : "", H.above_sma50, H.with_sma50, H.above_sma200, H.with_sma200) + gap() +
-      t("xs_hold_src", H.source, names(Object.keys(H.missing)));
+      <td class="${pctCls(r.contribution_20d)}">${esc(isNum(r.contribution_20d) ? fmtSigned(r.contribution_20d * 100, 2) : "–")}</td>${pct(r.return_3m)}${pct(r.pct_vs_sma50)}${pct(r.pct_vs_sma200)}${report(due.get(r.symbol))}</tr>`).join("");
+    const note = [t("xs_hold_sum", H.used, isNum(H.weight) ? fmtPct(H.weight, 0) : "", H.above_sma50, H.with_sma50, H.above_sma200, H.with_sma200),
+      ...reportTexts(E), t("xs_hold_src", H.source, names(Object.keys(H.missing)))].join(gap());
     return wrap(`<div class="ta-xgrid"><div class="ta-tablewrap"><table class="ta-table ta-xtab"><thead><tr><th>${esc(t("xs_th_hold"))}</th><th>${esc(t("xs_th_weight"))}</th>
-      <th>${esc(t("xs_th_ret20", k))}</th><th>${esc(t("xs_th_add"))}</th><th>${esc(t("xs_th_ret3m"))}</th><th>${esc(t("xs_th_50"))}</th><th>${esc(t("xs_th_200"))}</th></tr></thead><tbody>${body}</tbody></table>
-      <p class="ta-small">${esc(note)}</p></div>${helpHtml("xs_fund")}</div>`);
+      <th>${esc(t("xs_th_ret20", k))}</th><th>${esc(t("xs_th_add"))}</th><th>${esc(t("xs_th_ret3m"))}</th><th>${esc(t("xs_th_50"))}</th><th>${esc(t("xs_th_200"))}</th><th>${esc(t("xs_th_report"))}</th></tr></thead><tbody>${body}</tbody></table>
+      <p class="ta-small" title="${esc(Object.entries(H.missing).map(x => x.join(": ")).join("; "))}">${esc(note)}</p></div>${helpHtml("xs_fund")}</div>`);
+  }
+  // which holdings report inside the horizon, the one that could move the fund most, and those without a date
+  function reportTexts(E) {
+    if (!E) return [];
+    const n = E.horizon_days, inside = E.rows.filter(r => r.within_horizon), names = xs => xs.join(t("sep"));
+    const most = inside.filter(r => isNum(r.fund_effect)).sort((a, b) => b.fund_effect - a.fund_effect)[0];
+    return [inside.length ? t("hr_in", n, inside.length, names(inside.slice(0, 4).map(r => `${r.symbol} ${r.date.slice(5)}`)), E.within.weight ? fmtPct(E.within.weight, 0) : "") : t("hr_none", n, E.rows[0].symbol, E.rows[0].date),
+      ...(most ? [t("hr_effect", most.symbol, most.reactions_n, fmtPct(most.median_abs_move, 1), fmtPct(most.fund_effect, 1))] : []),
+      ...(E.no_date.length ? [t("hr_undated", names(E.no_date))] : [])];
   }
 
   // two drawings over one time axis: SPY with its 200-day SMA, and the breadth ETFs divided by SPY; the chosen window is shaded

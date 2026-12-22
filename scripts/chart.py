@@ -4,9 +4,9 @@ Chart data and the self-contained chart.html.
 build_chart_data(ctx, modules) turns the analysis context and the module outputs into one
 JSON-safe dict: the last ctx["hz"]["chart_bars"] daily bars (split-adjusted OHLCV), weekly
 candles over the same span, indicator series, levels, the volume profile, Fibonacci levels, classic
-chart patterns, earnings and ex-dividend markers, the scheduled events after the last bar, the extended-hours price,
-the cross-section card (sector ranks, breadth, what a fund holds) and the summary panels (regime, conflicts, signal
-statistics, key numbers, data notes).
+chart patterns, earnings and ex-dividend markers, the scheduled events after the last bar (for an ETF also the reports of its
+largest holdings), the extended-hours price, the cross-section card (sector ranks, breadth, what a fund holds) and the
+summary panels (regime, conflicts, signal statistics, key numbers, data notes).
 Every number is computed here or in the modules; ui/chart.js only draws.
 
 write_chart_html(chart_data, path) writes one HTML file with ui/chart.css, ui/i18n.js and
@@ -234,7 +234,8 @@ def _earnings(ctx, modules: dict, bars: pd.DataFrame, start: pd.Timestamp) -> li
 def _events(ctx, modules: dict, win: pd.DataFrame, primary: int) -> dict:
     """The dated events of the main chart besides earnings. ex_dividends: those inside the window, on the bar their drop
     landed on, then the next one. macro: the scheduled US releases inside the horizon, up to tier
-    C.CHART_MACRO_TIER; past ones are not in the data (the economic calendar is requested from as_of on)."""
+    C.CHART_MACRO_TIER; past ones are not in the data (the economic calendar is requested from as_of on). holdings: when an
+    ETF's largest holdings report (event_risk.holdings), None for a stock and without a list."""
     matched = D.match_to_bars(win.index, ctx.get("dividends"), ctx.get("calendar"))["matched"]
     ex = [{"date": e["ex_date"], "kind": "past", "bar_date": _iso(win.index[pos]), "amount": e["amount"]} for pos, e in matched]
     nxt = _get(modules, "dividends", "next_ex_dividend") or {}
@@ -242,7 +243,8 @@ def _events(ctx, modules: dict, win: pd.DataFrame, primary: int) -> dict:
         ex.append({"kind": "next", **{k: nxt.get(k) for k in ("date", "amount", "calendar_days", "trading_days_to")}})
     tier = C.CHART_MACRO_TIER.get(ctx.get("horizon"), 1)
     coverage = _get(modules, "macro_events", "coverage") or {}
-    return {"horizon_days": primary, "ex_dividends": ex, "macro_tier": tier,
+    held = _get(modules, "event_risk", "holdings") or {}
+    return {"horizon_days": primary, "ex_dividends": ex, "macro_tier": tier, "holdings": held if held.get("available") else None,
             "macro": [{k: e.get(k) for k in MACRO_KEYS} for e in _get(modules, "macro_events", "within_horizon") or []
                       if e.get("tier") is not None and e["tier"] <= tier],
             # the last date FMP lists releases for, when that is before the end of the horizon
@@ -465,7 +467,8 @@ def build_chart_data(ctx, modules: dict) -> dict:
         "meta": {
             "ticker": ctx.get("ticker"), "name": profile.get("companyName"), "as_of": ctx.get("as_of") or _iso(bars.index[-1]),
             "horizon": ctx.get("horizon"), "primary_horizon": primary, "stat_horizons": list(hz["stat_horizons"]),
-            "data_source": _data_source(ctx), "is_etf": bool(ctx.get("is_etf")), "sector_etf": ctx.get("sector_etf"),
+            "data_source": _data_source(ctx), "is_etf": bool(ctx.get("is_etf")), "fund": ctx.get("fund"),
+            "sector_etf": ctx.get("sector_etf"),
             "currency": profile.get("currency"), "exchange": profile.get("exchange"),
             "chart_bars": len(win), "disclaimer": C.DISCLAIMER,
         },

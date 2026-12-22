@@ -51,7 +51,8 @@ CONTRACT = "ta-3.7"   # 1.1 adds event.last_earnings*, targets' kind; 1.2 levels
 #                       3.5 horizons.*.fibonacci, horizons.*.chart_patterns, extended_hours and
 #                       horizons.*.extended_hours_passed (no existing field changes); 3.6 more kinds in chart_patterns
 #                       (new values of kind, id and the points' labels, no new field); 3.7 cross_section (the sector's rank
-#                       among the 11, breadth proxies, what an ETF holds; no existing field changes)
+#                       among the 11, breadth proxies, what an ETF holds), company.fund (what kind of fund), event.holdings
+#                       and horizons.*.holdings_reporting (when an ETF's largest holdings report); no existing field changes
 HORIZONS = ("swing", "position")
 MACRO_EVENT_KEYS = ("id", "label", "tier", "date", "time_ny", "timing", "session", "trading_days_to")
 MACRO_BRIEF_KEYS = ("id", "label", "tier", "date", "time_ny", "timing", "trading_days_to")
@@ -76,6 +77,8 @@ HOLDING_KEYS = ("symbol", "weight", "return_20d", "return_3m", "contribution_20d
                 "pct_vs_sma200")
 HOLDINGS_KEYS = ("source", "listed", "used", "weight", "above_sma50", "with_sma50", "above_sma200", "with_sma200",
                  *(f"{k}_{w}" for w in ("20d", "3m") for k in ("up", "fund_return", "contribution", "lifted", "dragged")))
+FUND_KEYS = ("asset", "daily_reset", "inverse", "futures", "read")
+REPORT_KEYS = ("symbol", "weight", "date", "calendar_days", "median_abs_move", "reactions_n", "fund_effect")
 
 
 def _get(d, *keys):
@@ -145,6 +148,7 @@ def config_hash(swing, position):
 def _company(snap):
     return {"name": snap.get("name"), "exchange": snap.get("exchange"), "sector": snap.get("sector"),
             "industry": snap.get("industry"), "currency": snap.get("currency"), "is_etf": bool(snap.get("is_etf")),
+            "fund": _pick(snap.get("fund"), FUND_KEYS),
             "sector_etf": snap.get("sector_etf"), "benchmark": snap.get("benchmark"),
             "history_first_date": _get(snap, "history", "first_date"), "history_bars": _get(snap, "history", "bars")}
 
@@ -195,7 +199,18 @@ def _cross_section(xs):
             "fund": None if not _get(fund, "available") else {
                 **_pick(fund, ("sectors", "weight_above_sma50", "weight_above_sma200", *_windows("weight_beating_spy_{}"))),
                 "holdings": None if not _get(holdings, "available") else {
-                    **_pick(holdings, HOLDINGS_KEYS), "rows": [_pick(r, HOLDING_KEYS) for r in holdings["rows"]]}}}
+                    **_pick(holdings, HOLDINGS_KEYS), "rows": [_pick(r, HOLDING_KEYS) for r in holdings["rows"]]},
+                "holdings_reason": _reason(holdings)}}
+
+
+def _holding_reports(er):
+    """3.7: when an ETF's largest holdings report next (metrics event_risk.holdings), or None. Which of them fall inside a
+    horizon is under horizons.*."""
+    held = _get(er, "holdings")
+    if not _get(held, "available"):
+        return None
+    return {"source": held["source"], "rows": [{**_pick(r, REPORT_KEYS), "trading_days_to": r.get("trading_days_est")}
+                                               for r in held["rows"]], "no_date": list(held.get("no_date") or [])}
 
 
 def _event(er):
@@ -548,6 +563,7 @@ def _horizon(m, same_price=True):
             "coverage": _num(_get(base, "coverage", "within_95_band"))},
         "stops_ref": None if not rk else {"long": _stops(rk.get("long_side")), "short": _stops(rk.get("short_side"))},
         "earnings_within_horizon": None if not er else er.get("within_horizon"),
+        "holdings_reporting": _pick(_get(m, "event_risk", "holdings", "within"), ("symbols", "weight")),
         # a symbol that pays no dividends has no ex-date inside any horizon; unknown (none announced) stays null
         "ex_dividend_within_horizon": None if not dv else (False if dv.get("pays_dividends") is False
                                                            else dv.get("within_horizon")),
@@ -603,7 +619,7 @@ def build(swing: dict, position: dict) -> dict:
     for x in (swing, position):
         errors += [e for e in _get(x, "meta", "errors") or [] if e not in errors]
     stamps = [s for s in (_get(x, "meta", "generated_at") or _get(x, "meta", "fetched_at") for x in (swing, position)) if s]
-    event = _event(_mod(m, "event_risk"))
+    event = {**_event(_mod(m, "event_risk")), "holdings": _holding_reports(m.get("event_risk"))}
     if not event["available"]:
         event["reason"] = _get(m, "event_risk", "reason")
     return {

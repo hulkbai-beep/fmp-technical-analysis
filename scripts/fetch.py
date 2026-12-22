@@ -1,10 +1,12 @@
 """
 Data layer: fetch daily bars and reference data from FMP, then validate them.
 
-load_all() makes about thirteen requests for an uncached stock (profile, the NYSE holiday list,
-quote, earnings, two chunks each of /full and /dividend-adjusted history, the symbol's dividends, SPY,
-the sector ETF, ^VIX and the economic calendar; eleven for an ETF, ten for SPY), and two more, for the
-last extended-hours trade and quote, when it runs between a close and the next open. A same-day re-run is
+load_all() makes about 25 requests for an uncached stock: the profile, the NYSE holiday list, quote, earnings,
+two chunks each of /full and /dividend-adjusted history, the symbol's dividends, SPY, ^VIX, the economic calendar,
+and the 13 ETFs of the cross-section, which every symbol of the day shares. An ETF has no earnings of its own; it
+adds what FMP says about the fund, its sector weights and, for its ten largest holdings, their bars and report dates
+(about 45 in all), plus one file from the issuer's site, the list of holdings (funds.py). Two more requests, for the
+last extended-hours trade and quote, are made between a close and the next open. A same-day re-run is
 served from the client's cache, except that those two are asked for again after C.EH_TTL_SECONDS.
 Missing or plan-restricted data is recorded in `skipped` / `notes` and never filled in. A benchmark
 without dividend-adjusted prices falls back to split-adjusted /full prices (price return), and says so.
@@ -25,6 +27,7 @@ import config as C
 import dividends as D
 import extended_hours as EH
 import fmp_client
+import funds as F
 import market_calendar as MC
 from symbols import normalize_symbol
 
@@ -34,6 +37,7 @@ HOLIDAYS = "holidays-by-exchange"
 DIVIDENDS = "dividends"
 ECONOMIC_CALENDAR = "economic-calendar"
 SECTOR_WEIGHTS = "etf/sector-weightings"
+FUND_INFO = "etf/info"
 
 LIST_MAX = 10  # dates kept per data-quality flag (most recent)
 
@@ -457,13 +461,77 @@ def fetch_peers(client, symbols, have, endpoints, now, start, calendar) -> dict:
 
 
 def fetch_fund_sectors(client, symbol) -> tuple[list[dict] | None, str | None]:
-    """An ETF's or fund's sector weights as fractions, the largest first -> (rows|None, reason|None)."""
+    """An ETF's or fund's sector weights as fractions, the largest first -> (rows|None, reason|None). GICS names become
+    FMP's own (C.SECTOR_ALIASES); names that are not one of the 11 sectors stay as they are."""
     data, problem = fmp_client.get_with_reason(client, SECTOR_WEIGHTS, symbol=symbol)
     rows = [{"sector": str(r.get("sector") or "").strip(), "weight": _num(str(r.get("weightPercentage")).rstrip("%"))}
             for r in (data if isinstance(data, list) else []) if isinstance(r, dict)]
-    rows = sorted(({**r, "weight": r["weight"] / 100.0} for r in rows if r["sector"] and (r["weight"] or 0) > 0),
-                  key=lambda r: -r["weight"])
+    rows = sorted(({"sector": C.SECTOR_ALIASES.get(r["sector"], r["sector"]), "weight": r["weight"] / 100.0}
+                   for r in rows if r["sector"] and (r["weight"] or 0) > 0), key=lambda r: -r["weight"])
     return (rows, None) if rows else (None, problem or "no data returned")
+
+
+def fetch_fund_list(client, symbol, kind, info, today) -> dict:
+    """A fund's largest holdings as its issuer publishes them (funds.py), one file, before any of their bars are loaded ->
+    {"rows" (funds.largest), "source", "date", "sectors"}, or without "rows" when there is nothing to measure:
+    {"code", "reason", "sectors", ...} with the code "reset" (leveraged and inverse funds hold swaps), "not_stocks",
+    "issuer" (no reader for its lists), "failed" (no file, not a list, or an old one), "spread" (the largest holdings are
+    too small a part of the fund) or "unlisted" (too few of them are listed in the US)."""
+    def nothing(code, reason, **more):
+        return {"code": code, "reason": reason, "sectors": [], **more}
+
+    if kind["daily_reset"]:
+        return nothing("reset", "a leveraged or inverse fund holds swaps, not the companies behind them")
+    if kind["asset"] in F.NOT_STOCKS:
+        return nothing("not_stocks", "it holds no stocks")
+    at = F.source(symbol, info)
+    if at is None:
+        company = str((info or {}).get("etfCompany") or "") or None
+        return nothing("issuer", f"no reader for the lists of {company or 'its issuer'}", issuer=company)
+    issuer, url = at
+    try:
+        day, rows = F.read_list(client.download(url))
+    except (fmp_client.FMPError, ValueError) as e:
+        return nothing("failed", f"no list from {issuer}: {e}", issuer=issuer)
+    if (today - day).days > C.XS_LIST_MAX_AGE_DAYS:
+        return nothing("failed", f"the list of {issuer} is of {_day(day)}, more than {C.XS_LIST_MAX_AGE_DAYS} days old", issuer=issuer)
+    top = F.largest(rows)
+    out = {"source": f"{issuer}, {_day(day)}", "date": day, "issuer": issuer, "sectors": F.sector_weights(rows),
+           "listed": len(top), "weight": sum(r["weight"] for r in top)}
+    if not top:
+        return {**out, "code": "not_stocks", "reason": "its list names no stocks"}
+    if out["weight"] < C.XS_MIN_HELD:
+        return {**out, "code": "spread", "reason": f"its {len(top)} largest holdings are only {out['weight']:.1%} of the fund"}
+    return _enough({**out, "rows": top}, [r["symbol"] for r in top if r["symbol"]])
+
+
+def _enough(listed: dict, usable) -> dict:
+    """An issuer's list as it is when its `usable` symbols hold C.XS_MIN_HELD of the fund, else without its rows."""
+    held = sum(r["weight"] for r in listed["rows"] if r["symbol"] in usable)
+    if held >= C.XS_MIN_HELD:
+        return listed
+    return {**{k: v for k, v in listed.items() if k != "rows"}, "code": "unlisted", "usable": held,
+            "reason": f"its {listed['listed']} largest holdings are {listed['weight']:.0%} of the fund, those with US "
+                      f"prices only {held:.0%}"}
+
+
+def fetch_fund_holdings(client, listed, peers) -> dict:
+    """The bars and report dates of a list's holdings, two requests each -> {"rows": [{"symbol", "weight"}], "source",
+    "frames", "missing", "price_only" (as fetch_peers), "reports" ({symbol: _earnings rows})}. On an issuer's list (it has
+    a "date") a holding whose price does not match FMP's is dropped, and the list itself when too little is left."""
+    rows = listed["rows"]
+    got = peers([r["symbol"] for r in rows if r["symbol"]], {})
+    got["missing"].update({r["name"]: "no US ticker on the list" for r in rows if not r["symbol"]})
+    if "date" in listed:
+        for sym in F.other_companies(rows, got["frames"], listed["date"]):
+            del got["frames"][sym]
+            got["missing"][sym] = "the price on the list is not FMP's: another company's ticker, or a split since"
+        got["price_only"] = [s for s in got["price_only"] if s in got["frames"]]
+        checked = _enough(listed, got["frames"])
+        if "rows" not in checked:
+            return checked
+    return {"rows": [{"symbol": r["symbol"] or r["name"], "weight": r["weight"]} for r in rows], "source": listed["source"],
+            **got, "reports": {s: _earnings(fmp_client.get_with_reason(client, "earnings", symbol=s)[0]) for s in got["frames"]}}
 
 
 def load_calendar(client, today) -> tuple[MC.MarketCalendar, str | None]:
@@ -542,21 +610,23 @@ def fetch_extended(client, symbol) -> tuple[dict | None, str | None]:
 def load_all(client, ticker, now=None, start=None, holdings=None, holdings_source=None) -> dict:
     """Fetch and validate everything the analysis needs for `ticker` (see CONTRACT "fetch.py").
     `start` (a date) cuts the history requested for the symbol, e.g. to drop a pre-merger SPAC shell.
-    `holdings` (cross_section.parse_holdings rows, ETFs and funds only) are the fund's largest holdings, and
-    `holdings_source` says where the list comes from.
+    `holdings` (cross_section.parse_holdings rows, ETFs and funds only) are the fund's largest holdings, used instead of
+    its issuer's list, and `holdings_source` says where they come from.
     Raises ValueError when the symbol has no usable price history, or for holdings of a stock.
 
     Requests, in order: profile, holidays-by-exchange, quote, earnings (stocks), /full and
     /dividend-adjusted history, dividends, the benchmarks (SPY unless it is the symbol, the sector
     ETF for a stock), ^VIX, the economic calendar, between the last bar's close and the next regular
     open the extended-hours trade and quote, then the cross-section: the other sector ETFs, C.EQUAL_WEIGHT and
-    C.SMALL_CAP, an ETF's sector weights and its holdings' bars. The calendar comes before every request the
+    C.SMALL_CAP, and for an ETF what FMP says about the fund, its sector weights, its issuer's list of holdings (one file,
+    not from FMP) and the bars and report dates of the largest ones. The calendar comes before every request the
     client caches by the session rule, because it sets the client's cutoff (client.complete_from).
     Besides the bars and benchmarks it returns `calendar` (the NYSE MarketCalendar), `dividends`
     (parse_dividends entries; None when they could not be loaded), `macro_rows` (the economic-calendar
     rows; None on failure or without a US row), `macro_window`, `extended` (fetch_extended's rows; None
-    during a session, on stale bars or on failure), `peers` (fetch_peers), `fund_sectors` (an ETF's sector weights)
-    and `holdings` (the given rows with their bars; None without a list)."""
+    during a session, on stale bars or on failure), `peers` (fetch_peers) and, for an ETF or fund (None for a stock),
+    `fund` (funds.kind), `fund_sectors` (its sector weights) and `holdings` (fetch_fund_holdings, or fetch_fund_list's code
+    and reason when there is no list to measure)."""
     now = to_ny(now)
     symbol = normalize_symbol(ticker)
     today = pd.Timestamp(now.date())
@@ -708,20 +778,29 @@ def load_all(client, ticker, now=None, start=None, holdings=None, holdings_sourc
 
     others = peers([*C.SECTOR_ETF.values(), C.EQUAL_WEIGHT, C.SMALL_CAP],
                    {} if sector is None else {sector_etf: (sector, basis[sector_etf])})
-    fund_sectors, inside = None, None
+    fund, fund_sectors, inside = None, None, None
     if is_etf:
+        info, why = _reference(client, FUND_INFO, symbol)
+        if info is None:
+            unavailable("fund_info", why)
         fund_sectors, why = fetch_fund_sectors(client, symbol)
-        if fund_sectors is None:
+        fund = F.kind(profile, info, fund_sectors)
+        listed = {"rows": holdings, "source": holdings_source or "given with --holdings, source not stated"} if holdings \
+            else fetch_fund_list(client, symbol, fund, info, today)
+        # FMP names industries instead of sectors for some funds (IGV: "Application Software"); iShares' list has sectors
+        if F.sector_share(fund_sectors) < C.XS_MAIN_SECTOR <= F.sector_share(listed.get("sectors")):
+            fund_sectors = listed["sectors"]
+            notes.append(f"FMP gives industries for {symbol}, not sectors: sector weights added up from its list of "
+                         f"holdings ({listed['source']})")
+        elif fund_sectors is None:
             unavailable("fund_sectors", why)
-        if holdings:
-            inside = {"rows": holdings, "source": holdings_source or "given with --holdings, source not stated",
-                      **peers([h["symbol"] for h in holdings], {})}
+        inside = fetch_fund_holdings(client, listed, peers) if "rows" in listed else listed
 
     return {
         "bars": bars, "spy": spy, "sector": sector, "sector_etf": sector_etf, "vix": vix,
         "profile": profile, "quote": quote, "earnings": earnings, "is_etf": is_etf,
         "calendar": calendar, "dividends": divs, "macro_rows": macro_rows, "macro_window": window,
-        "extended": extended, "peers": others, "fund_sectors": fund_sectors, "holdings": inside,
+        "extended": extended, "peers": others, "fund": fund, "fund_sectors": fund_sectors, "holdings": inside,
         "data_quality": dq, "notes": notes, "skipped": skipped,
         "calls": client.stats["network_calls"] - calls_before,
         "connection": client.describe(),

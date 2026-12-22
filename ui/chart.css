@@ -105,7 +105,7 @@ button { font: inherit; }
 .ta-xbr .ta-readout { min-height: 20px; } .ta-xph { display: inline-block; margin-right: 12px; }
 .ta-xgrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 28px; align-items: start; }
 @media (max-width: 1080px) { .ta-xgrid { grid-template-columns: minmax(0, 1fr); } }
-.ta-xfund { border-top: 1px solid var(--border); margin-top: 16px; padding-top: 14px; }
+.ta-xfund { border-top: 1px solid var(--border); margin-top: 16px; padding-top: 14px; } .ta-xfund .ta-list { margin: 0 0 16px; }
 .ta-why { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 12px; font-size: 12.5px; margin: 12px 0 0; }
 .ta-xfund .ta-why { margin: 0; }
 .ta-why dt { color: var(--muted); font-weight: 650; } .ta-why dd { margin: 0; }

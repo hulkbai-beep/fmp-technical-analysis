@@ -325,7 +325,7 @@ def test_proxy_data_source_is_named():
 def test_spy_skips_earnings_sector_and_rs_vs_spy():
     fake = etf_market("SPY", "1993-01-29", sector="Financial Services")
     m, chart_data = run(fake, "SPY")
-    assert m["meta"]["network_calls"] == 26
+    assert m["meta"]["network_calls"] == 27
     assert set(m["meta"]["skipped"]) == {"earnings", "sector"}
     dv = m["dividends"]
     assert dv["available"] and dv["pays_dividends"] and dv["next_ex_dividend"]["date"] == SPY_NEXT_EX_DATE
@@ -345,7 +345,7 @@ def test_spy_skips_earnings_sector_and_rs_vs_spy():
 def test_other_etf_keeps_rs_vs_spy_and_skips_sector():
     fake = etf_market("QQQ", "1999-03-10")
     m, _ = run(fake, "QQQ")
-    assert m["meta"]["network_calls"] == 27                # no earnings; sector ETFs and weights for the cross-section
+    assert m["meta"]["network_calls"] == 28                # no earnings; the cross-section's ETFs, the fund and its weights
     assert m["dividends"]["available"] and m["dividends"]["pays_dividends"] is True     # ETFs pay dividends too
     assert m["macro_events"]["available"]
     rs = m["relative_strength"]

@@ -12,14 +12,16 @@ metrics.json (every computed number) and a self-contained chart.html.
   --refresh   ignore the local cache and fetch everything again
   --contract  also write the ta-3.7 contract (both horizons; the other one runs from the cache;
               see contract.py)
-  --holdings  an ETF's largest holdings, e.g. AVGO:8.95,AMD:8.89 (weights in percent, optional):
-              how many are above their averages and which moved the fund (FMP's own list needs a
-              higher plan); --holdings-source says where the list comes from
+  --holdings  an ETF's largest holdings, e.g. AVGO:8.95,AMD:8.89 (weights in percent, optional), in
+              place of the list its issuer publishes, which is read automatically for iShares, SPDR,
+              Invesco, VanEck, Vanguard and ARK; --holdings-source says where the list comes from
 
 The NYSE calendar from fetch.py runs through every module that counts trading days. The
 dividends and macro_events modules (ex-dividend dates, scheduled US macro releases) are context
 like event_risk. cross_section reads the sector ETFs, the equal-weight S&P 500 and small caps
-next to the symbol, as context. extended_hours compares the last after-hours or pre-market price
+next to the symbol, as context. An ETF is read as a basket: what kind of fund it is (snapshot.fund),
+how its largest holdings stand (cross_section.fund) and when they report earnings
+(event_risk.holdings). extended_hours compares the last after-hours or pre-market price
 with the close every other module uses, and warns when they are far apart. The output carries no
 scores, ratings or bias.
 
@@ -88,6 +90,14 @@ BUILDERS = (
 MODULE_KEYS = tuple(name for name, _ in BUILDERS) + ("conflicts", "scenarios", "risk", "extended_hours")
 TOP_KEYS = ("ticker", "as_of", "data_source", "horizon", "snapshot", "data_quality",
             *MODULE_KEYS, "meta")
+# funds.kind()["read"] in the terminal; the chart and the report explain them
+FUND_WARNINGS = {
+    "reset": "its multiple is reset every day, so over weeks it drifts away from what it follows",
+    "inverse": "it rises when what it follows falls",
+    "not_stocks": "it holds no stocks",
+    "gaps": "what it follows trades while the US market is closed, so opening gaps are routine",
+    "roll": "it holds futures that are rolled over, so its old prices do not compare with spot",
+}
 SCRIPTS_DIR = Path(__file__).resolve().parent
 
 
@@ -155,6 +165,7 @@ def _snapshot(ctx: dict) -> dict:
         "sector": None if ctx.get("is_etf") else profile.get("sector"),   # FMP labels SPY "Financial Services"
         "industry": None if ctx.get("is_etf") else profile.get("industry"),
         "is_etf": bool(ctx.get("is_etf")),
+        "fund": ctx.get("fund"),
         "currency": profile.get("currency"),
         "sector_etf": ctx.get("sector_etf"),
         "benchmark": C.SPY,
@@ -207,7 +218,8 @@ def config_snapshot(horizon: str) -> dict:
         "cross_section": {"sector_etfs": dict(C.SECTOR_ETF), "equal_weight": C.EQUAL_WEIGHT, "small_cap": C.SMALL_CAP,
                           "windows": dict(C.RS_WINDOWS), "look_back": C.SLOPE_BARS, "flat": C.XS_FLAT,
                           "min_sectors": C.XS_MIN_SECTORS, "main_sector": C.XS_MAIN_SECTOR,
-                          "max_holdings": C.XS_MAX_HOLDINGS},
+                          "top_holdings": C.XS_TOP_HOLDINGS, "max_holdings": C.XS_MAX_HOLDINGS, "min_held": C.XS_MIN_HELD,
+                          "list_max_age_days": C.XS_LIST_MAX_AGE_DAYS, "price_tol": C.XS_PRICE_TOL},
         "signals": {"active_bars": C.SIGNAL_ACTIVE_BARS, "params": dict(C.SIGNAL_PARAMS),
                     "confidence_n_normal": C.CONFIDENCE_N_NORMAL, "confidence_n_low": C.CONFIDENCE_N_LOW,
                     "edge_min": C.SIGNAL_EDGE_MIN, "hit_edge_min": C.SIGNAL_HIT_EDGE_MIN},
@@ -260,7 +272,8 @@ def run_analysis(ticker: str, horizon: str = C.DEFAULT_HORIZON, client=None, now
     metrics is JSON-ready with the top-level keys in TOP_KEYS order; chart_data is the
     chart.build_chart_data payload (None, with an entry in meta.errors, if the chart failed).
     history_start ("YYYY-MM-DD") cuts the symbol's history, e.g. to drop a pre-merger SPAC shell.
-    holdings (cross_section.parse_holdings) are an ETF's largest holdings and holdings_source where they come from.
+    holdings (cross_section.parse_holdings) are an ETF's largest holdings, read instead of its issuer's list, and
+    holdings_source where they come from.
     Raises ValueError for an unknown horizon or a symbol without price data, and lets
     fmp_client.FMPError / InvalidKey propagate.
     """
@@ -286,7 +299,8 @@ def run_analysis(ticker: str, horizon: str = C.DEFAULT_HORIZON, client=None, now
         "bars": bars, "ind": I.compute_all(bars),
         **{k: data[k] for k in ("spy", "sector", "sector_etf", "vix", "profile", "quote", "earnings", "is_etf",
                                 "calendar", "dividends", "macro_rows", "macro_window", "extended",
-                                "peers", "fund_sectors", "holdings", "data_quality", "notes", "skipped", "connection")},
+                                "peers", "fund", "fund_sectors", "holdings", "data_quality", "notes", "skipped",
+                                "connection")},
         "data_source": source,
     }
 
@@ -357,9 +371,20 @@ def _pct(x) -> str:
 
 
 def _event_lines(m: dict) -> list[str]:
-    """Summary lines for the next ex-dividend date when it falls inside the horizon and for the tier-1
-    macro events inside it (context only)."""
+    """Summary lines for the reports of an ETF's holdings, the next ex-dividend date when it falls inside the horizon and
+    the tier-1 macro events inside it (context only)."""
     lines = []
+    held = (m.get("event_risk") or {}).get("holdings") or {}
+    if held.get("available"):
+        inside, days = [r for r in held["rows"] if r["within_horizon"]], held["horizon_days"]
+        if inside:
+            share = held["within"]["weight"]
+            lines.append("  earnings     : " + ", ".join(f"{r['symbol']} {r['date']}" for r in inside)
+                         + ("" if share is None else f": {share * 100:.0f}% of the fund") + f" (inside the {days}-day horizon)")
+        else:
+            first = held["rows"][0]
+            lines.append(f"  earnings     : none of its largest holdings inside the {days}-day horizon (next: {first['symbol']} "
+                         f"{first['date']})")
     dv = m.get("dividends") or {}
     nx = dv.get("next_ex_dividend") or {}
     if dv.get("within_horizon") and nx.get("date"):
@@ -423,8 +448,15 @@ def _cross_lines(m: dict) -> list[str]:
         lines.append(f"  holdings     : {held['above_sma50']} of {held['with_sma50']} above their 50-day SMA, "
                      f"{held['above_sma200']} of {held['with_sma200']} above the 200-day{''.join(moved)} ({held['source']})")
     elif fund:
-        lines.append(f"  holdings     : {held.get('reason') or 'not measured: no list given (--holdings)'}")
+        lines.append(f"  holdings     : not measured: {held.get('reason')}")
     return lines
+
+
+def _fund_lines(m: dict) -> list[str]:
+    """What the usual readings miss on this kind of fund (funds.kind), for the kinds that need a warning."""
+    fund = m["snapshot"].get("fund") or {}
+    says = [text for rule, text in FUND_WARNINGS.items() if rule in (fund.get("read") or [])]
+    return [f"  fund type    : {'; '.join(says)}"] if says else []
 
 
 def summary(metrics: dict, paths: dict) -> str:
@@ -447,6 +479,7 @@ def summary(metrics: dict, paths: dict) -> str:
     active = [f"{a['id']} (n={(a['horizons'].get(primary) or {}).get('n')}, {a['confidence']})"
               for a in sg.get("active") or []]
     lines.append(f"  signals      : {', '.join(active) if active else 'none active'}")
+    lines.extend(_fund_lines(m))
     lines.extend(_cross_lines(m))
     lines.extend(_event_lines(m))
     lines.extend(_extended_lines(m))
@@ -490,7 +523,8 @@ def main(argv=None) -> int:
     ap.add_argument("--history-start", metavar="YYYY-MM-DD",
                     help="ignore the symbol's history before this date (e.g. a pre-merger SPAC shell)")
     ap.add_argument("--holdings", metavar="LIST",
-                    help="an ETF's largest holdings with their weights in percent, e.g. AVGO:8.95,AMD:8.89 (weights optional)")
+                    help="an ETF's largest holdings with their weights in percent, e.g. AVGO:8.95,AMD:8.89 (weights optional), "
+                         "instead of the list its issuer publishes")
     ap.add_argument("--holdings-source", metavar="TEXT", help='where that list comes from, e.g. "iShares, 2026-12-18"')
     ap.add_argument("--contract", metavar="PATH",
                     help=f"also write the {contract.CONTRACT} contract for both horizons (the other one runs from the cache)")

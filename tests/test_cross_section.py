@@ -220,11 +220,14 @@ def test_holdings_without_weights_and_funds_without_a_list():
     assert h["weight"] is None and h["contribution_20d"] is None and h["rows"][0]["contribution_20d"] is None
     assert (h["lifted_20d"], h["dragged_20d"]) == (["AAA"], ["BBB"])                    # by return instead
     gone = XS.build_cross_section(fund_ctx(holdings=held([("DDD", 0.1)], ["DDD"])))["fund"]
-    assert gone["available"] and gone["holdings"]["reason"] == "no daily bars for any of the holdings given"
-    plain = XS.build_cross_section(fund_ctx())
-    assert plain["fund"]["available"] and plain["fund"]["holdings"] is None and XS.CONTRIBUTION_NOTE not in plain["notes"]
-    bare = XS.build_cross_section(fund_ctx(fund_sectors=None, skipped={"fund_sectors": "restricted: no"}))
-    assert bare["fund"] == {"available": False, "sectors": [], "holdings": None, "reason": "restricted: no", "weight_above_sma50": None,
+    assert gone["available"] and gone["holdings"]["reason"] == "no daily bars for any of its holdings"
+    assert gone["holdings"]["code"] == "no_bars"
+    why = {"code": "issuer", "reason": "no reader for the lists of Example Funds", "issuer": "Example Funds"}
+    plain = XS.build_cross_section(fund_ctx(holdings={**why, "sectors": []}))
+    empty = {"available": False, "source": None, "listed": None, "weight": None, "usable": None}
+    assert plain["fund"]["available"] and plain["fund"]["holdings"] == {**empty, **why} and XS.CONTRIBUTION_NOTE not in plain["notes"]
+    bare = XS.build_cross_section(fund_ctx(fund_sectors=None, holdings=why, skipped={"fund_sectors": "restricted: no"}))
+    assert bare["fund"] == {"available": False, "sectors": [], "holdings": {**empty, **why}, "reason": "restricted: no", "weight_above_sma50": None,
                             "weight_above_sma200": None, "weight_beating_spy_3m": None, "weight_beating_spy_6m": None}
     assert bare["available"] and bare["own_sector"] is None
     assert XS.build_cross_section(make_ctx())["fund"] is None                                     # a stock
@@ -326,13 +329,15 @@ def test_an_etf_run_reads_the_inside_of_the_fund():
     h = xs["fund"]["holdings"]
     assert [r["symbol"] for r in h["rows"]] == ["NVDA", "AVGO"] and h["missing"] == {"NOPE": "no data returned"}
     assert h["source"] == "issuer, 2026-10-15" and h["weight"] == pytest.approx(0.17)
-    # one request for each holding, and a second one (/full) for the symbol FMP does not know
-    assert fake.stats["network_calls"] - before == 27 + 3 + 1
+    # one request for the bars of each holding, a second one (/full) for the symbol FMP does not know, and the report
+    # dates of the two it does
+    assert fake.stats["network_calls"] - before == 28 + 3 + 1 + 2
     assert d["cross_section"]["fund"]["holdings"]["rows"][0]["symbol"] == "NVDA"
     json.dumps([m, d], allow_nan=False)
     same, _ = analyze.run_analysis("QQQ", client=etf_market(), now=NOW)
-    assert all(same[k] == m[k] for k in m if k not in ("cross_section", "meta"))
-    assert same["cross_section"]["fund"]["holdings"] is None
+    assert all(same[k] == m[k] for k in m if k not in ("cross_section", "event_risk", "meta"))
+    none = same["cross_section"]["fund"]["holdings"]
+    assert (none["available"], none["code"], none["issuer"]) == (False, "issuer", "Example Funds")
 
 
 # ---------------------------------------------------------------------------- fetching
@@ -418,7 +423,7 @@ def test_cli_prints_the_cross_section_and_takes_a_list_of_holdings(monkeypatch, 
     assert f": {held['above_sma50']} of 1 above their 50-day SMA, {held['above_sma200']} of 1 above the 200-day; " in lines["holdings"]
     assert " over 20 sessions by NVDA" in lines["holdings"] and lines["holdings"].endswith(" (given with --holdings, source not stated)")
     assert analyze.main(["QQQ", "--out", str(out)]) == 0
-    assert printed()["holdings"].endswith(": not measured: no list given (--holdings)")
+    assert printed()["holdings"].endswith(": not measured: no reader for the lists of Example Funds")
     assert analyze.main(["ACME", "--out", str(out)]) == 0
     lines = printed()
     assert "ACME " in lines["sector rank"] and "holdings" not in lines
