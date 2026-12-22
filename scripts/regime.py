@@ -55,13 +55,17 @@ def as_of(ctx) -> pd.Timestamp:
     return pd.Timestamp(ctx.get("as_of") or ctx["bars"].index[-1])
 
 
-def frame(ctx, key: str) -> pd.DataFrame | None:
-    """ctx[key] cut to dates <= as_of (a benchmark never runs past the analysed bar); None if empty."""
-    df = ctx.get(key)
+def cut(ctx, df: pd.DataFrame | None) -> pd.DataFrame | None:
+    """df cut to dates <= as_of (a benchmark never runs past the analysed bar); None if empty."""
     if df is None or len(df) == 0:
         return None
     df = df.loc[df.index <= as_of(ctx)]
     return df if len(df) else None
+
+
+def frame(ctx, key: str) -> pd.DataFrame | None:
+    """ctx[key] cut to dates <= as_of; None if empty."""
+    return cut(ctx, ctx.get(key))
 
 
 def skip_reason(ctx, keys, default: str) -> str:

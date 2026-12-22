@@ -1,16 +1,16 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "ta-3.6",
-  "title": "Technical analysis contract ta-3.6",
-  "description": "The stable summary of one stock's swing and position runs that other tools read, built by scripts/contract.py. Within a major version fields are only ever added; renaming or removing one means a new major version. 1.1 adds event.last_earnings, event.days_since_last_earnings, event.last_earnings_move and the kind of each scenario target. 1.2 adds levels_note, range_95 and the volatility-band stop and target with calibrated touch rates in stops_ref; the support/resistance zones are reference only. 2.0 removes event.eps_estimated: the contract carries no fundamentals. 2.1 adds data_quality.calendar_source, the dividend and macro blocks, trend.sma100 (a context line, not part of the SMA stack) and, per horizon, ex_dividend_within_horizon, macro_within_horizon and macro_complete; trading-day counts (event.trading_days_to, data_quality.business_days_behind) now count NYSE sessions, exchange holidays excluded. 3.0 removes every score: the per-horizon bias (weighted score, label, confidence), pillars and weights_used, the pillar of each signal or pattern and context_only.scored; the contract carries no scores, ratings or bias. 3.1 adds volatility.squeeze_last_release, the last bar the squeeze switched off (its date, bars ago, direction and how many bars the squeeze had lasted). 3.2 adds, per horizon, current_zone (the zone the last close is in, which is on neither side), each zone's last_break and holds_since_break, and the price_location state inside_zone; zones may be up to 1.5 ATR wide and a break now cancels one hold in the score. 3.3 adds trend.structure and weekly.structure (the swing structure of the daily and the weekly chart: whether the last swing highs and lows are higher or lower, and the price that ends the sequence), per horizon trendlines (the up line along the swing lows and the down line along the swing highs of the levels window), and at_level / level on candlestick patterns (the key zone the pattern formed at); zone sources may now name weekly_pivot_high / weekly_pivot_low (swings of the weekly chart, candidates for both horizons) and round_number, a side short of three zones may list round-number zones (marked round_fill), and conflicts may list trend_vs_structure. 3.4 changes how price-action setups are measured and adds what a chart reader asks of them: every setup is entered on a stop beyond its signal bar on the next bar (a price-action pattern's fired_date is its signal bar; its statistics and baselines run from that entry; a setup whose next bar did not trigger is not in patterns but in context_only.lapsed_setups), each price-action pattern carries entry, signal_bar, variant, at_level / level, range_third and line, the library adds range H2 / L2, double tops and bottoms, major trend reversals and breakouts with follow-through (wedges now use the ATR ZigZag swings of the key levels), context_only adds pa_state_pending (the state now needs three bars in a row to change), climax, breakout_mode, last_breakout, last_wedge, last_double and last_mtr, and each trendline carries its channel_line. 3.5 only adds fields and changes no reading: per horizon fibonacci (the retracements and extensions of the levels window's main leg) and chart_patterns (head and shoulders, triangles and flags: those forming, the recent breaks and what came of them, the statistics of the fresh ones), extended_hours (the last after-hours or pre-market price against the close, with a warning in warnings once it is more than one ATR away) and per horizon extended_hours_passed (the horizon's prices that move has already passed). 3.6 adds no field and changes no reading: chart_patterns finds more kinds (double_top, double_bottom, triple_top, triple_bottom, rectangle, rising_wedge, falling_wedge, cup_handle), so kind, the point labels and the ids (cp_double_top, cp_double_bottom, cp_triple_top, cp_triple_bottom, cp_rectangle_up, cp_rectangle_down, cp_rising_wedge, cp_falling_wedge, cp_cup_handle) take new values. Ex-dividend dates and macro events are context. Horizon-independent blocks sit at the top, the rest under horizons.swing / horizons.position. Prices are split-adjusted closes; fractions are decimals (0.05 = 5%); null means missing, never estimated.",
+  "$id": "ta-3.7",
+  "title": "Technical analysis contract ta-3.7",
+  "description": "The stable summary of one stock's swing and position runs that other tools read, built by scripts/contract.py. Within a major version fields are only ever added; renaming or removing one means a new major version. 1.1 adds event.last_earnings, event.days_since_last_earnings, event.last_earnings_move and the kind of each scenario target. 1.2 adds levels_note, range_95 and the volatility-band stop and target with calibrated touch rates in stops_ref; the support/resistance zones are reference only. 2.0 removes event.eps_estimated: the contract carries no fundamentals. 2.1 adds data_quality.calendar_source, the dividend and macro blocks, trend.sma100 (a context line, not part of the SMA stack) and, per horizon, ex_dividend_within_horizon, macro_within_horizon and macro_complete; trading-day counts (event.trading_days_to, data_quality.business_days_behind) now count NYSE sessions, exchange holidays excluded. 3.0 removes every score: the per-horizon bias (weighted score, label, confidence), pillars and weights_used, the pillar of each signal or pattern and context_only.scored; the contract carries no scores, ratings or bias. 3.1 adds volatility.squeeze_last_release, the last bar the squeeze switched off (its date, bars ago, direction and how many bars the squeeze had lasted). 3.2 adds, per horizon, current_zone (the zone the last close is in, which is on neither side), each zone's last_break and holds_since_break, and the price_location state inside_zone; zones may be up to 1.5 ATR wide and a break now cancels one hold in the score. 3.3 adds trend.structure and weekly.structure (the swing structure of the daily and the weekly chart: whether the last swing highs and lows are higher or lower, and the price that ends the sequence), per horizon trendlines (the up line along the swing lows and the down line along the swing highs of the levels window), and at_level / level on candlestick patterns (the key zone the pattern formed at); zone sources may now name weekly_pivot_high / weekly_pivot_low (swings of the weekly chart, candidates for both horizons) and round_number, a side short of three zones may list round-number zones (marked round_fill), and conflicts may list trend_vs_structure. 3.4 changes how price-action setups are measured and adds what a chart reader asks of them: every setup is entered on a stop beyond its signal bar on the next bar (a price-action pattern's fired_date is its signal bar; its statistics and baselines run from that entry; a setup whose next bar did not trigger is not in patterns but in context_only.lapsed_setups), each price-action pattern carries entry, signal_bar, variant, at_level / level, range_third and line, the library adds range H2 / L2, double tops and bottoms, major trend reversals and breakouts with follow-through (wedges now use the ATR ZigZag swings of the key levels), context_only adds pa_state_pending (the state now needs three bars in a row to change), climax, breakout_mode, last_breakout, last_wedge, last_double and last_mtr, and each trendline carries its channel_line. 3.5 only adds fields and changes no reading: per horizon fibonacci (the retracements and extensions of the levels window's main leg) and chart_patterns (head and shoulders, triangles and flags: those forming, the recent breaks and what came of them, the statistics of the fresh ones), extended_hours (the last after-hours or pre-market price against the close, with a warning in warnings once it is more than one ATR away) and per horizon extended_hours_passed (the horizon's prices that move has already passed). 3.6 adds no field and changes no reading: chart_patterns finds more kinds (double_top, double_bottom, triple_top, triple_bottom, rectangle, rising_wedge, falling_wedge, cup_handle), so kind, the point labels and the ids (cp_double_top, cp_double_bottom, cp_triple_top, cp_triple_bottom, cp_rectangle_up, cp_rectangle_down, cp_rising_wedge, cp_falling_wedge, cp_cup_handle) take new values. 3.7 adds cross_section and changes no existing field: the place of the symbol's sector among the 11 SPDR sector ETFs, the equal-weight S&P 500 and small caps against SPY as breadth proxies, and for an ETF the sectors and largest holdings inside it. It is context: nothing else is computed from it. Ex-dividend dates and macro events are context. Horizon-independent blocks sit at the top, the rest under horizons.swing / horizons.position. Prices are split-adjusted closes; fractions are decimals (0.05 = 5%); null means missing, never estimated.",
   "type": "object",
   "additionalProperties": false,
   "required": ["contract", "config_hash", "ticker", "generated_at", "as_of", "as_of_basis", "data_source", "last_close",
-               "quote", "atr14", "company", "data_quality", "market", "event", "dividend", "macro", "extended_hours", "volatility",
+               "quote", "atr14", "company", "data_quality", "market", "cross_section", "event", "dividend", "macro", "extended_hours", "volatility",
                "extension", "trend", "regime", "rs", "flow", "weekly", "context_only", "horizons", "skipped",
                "modules_unavailable", "restricted", "warnings", "errors", "disclaimer"],
   "properties": {
-    "contract": {"const": "ta-3.6"},
+    "contract": {"const": "ta-3.7"},
     "config_hash": {"type": "string", "description": "hash of both runs' meta.config_snapshot"},
     "ticker": {"type": "string"},
     "generated_at": {"type": "string"},
@@ -70,6 +70,43 @@
                                   "trend_sign": {"$ref": "#/$defs/sign"}, "vs_sma50": {"$ref": "#/$defs/num"},
                                   "vs_sma200": {"$ref": "#/$defs/num"}, "rs_3m": {"$ref": "#/$defs/num"},
                                   "rs_6m": {"$ref": "#/$defs/num"}}}
+      }
+    },
+    "cross_section": {
+      "type": "object", "additionalProperties": false,
+      "description": "3.7: the symbol against the rest of the market over the same days, for the question one symbol's own history cannot answer: does its sector, and does the average stock, back the move? Background for reading the other blocks; not a signal, and no other field is computed from it. Windows are 63 (3m) and 126 (6m) sessions of dividend-adjusted closes; stronger / weaker / in_line compare two returns, in_line being less than 1 percentage point apart",
+      "required": ["available", "reason", "date", "own_sector", "sectors", "breadth", "fund"],
+      "properties": {
+        "available": {"type": "boolean"},
+        "reason": {"$ref": "#/$defs/str", "description": "why not, e.g. SPY or the sector ETFs could not be loaded"},
+        "date": {"$ref": "#/$defs/str", "description": "last session the sector ETFs and SPY share"},
+        "own_sector": {"$ref": "#/$defs/own_sector"},
+        "sectors": {"type": ["object", "null"], "additionalProperties": false,
+                    "description": "null when fewer than 8 of the 11 sector ETFs have data",
+                    "required": ["ranked", "beating_spy_3m", "beating_spy_6m", "above_sma50", "above_sma200", "rows"],
+                    "properties": {"ranked": {"type": "integer", "description": "sector ETFs in the ranking, 11 unless some have no data"},
+                                   "beating_spy_3m": {"type": "integer"}, "beating_spy_6m": {"type": "integer"},
+                                   "above_sma50": {"type": "integer", "description": "sector ETFs above their 50-day SMA"},
+                                   "above_sma200": {"type": "integer"},
+                                   "rows": {"type": "array", "items": {"$ref": "#/$defs/sector_row"}, "description": "strongest 3-month return first"}}},
+        "breadth": {"type": ["object", "null"], "additionalProperties": false,
+                    "description": "stands in for advance-decline data, which FMP does not have",
+                    "required": ["equal_weight", "small_cap", "participation_3m", "participation_6m"],
+                    "properties": {"equal_weight": {"$ref": "#/$defs/ratio_to_spy", "description": "RSP: the S&P 500 companies with equal weights"},
+                                   "small_cap": {"$ref": "#/$defs/ratio_to_spy", "description": "IWM: the Russell 2000"},
+                                   "participation_3m": {"$ref": "#/$defs/participation"},
+                                   "participation_6m": {"$ref": "#/$defs/participation"}}},
+        "fund": {"type": ["object", "null"], "additionalProperties": false,
+                 "description": "ETFs and funds only: what is inside",
+                 "required": ["sectors", "weight_above_sma50", "weight_above_sma200", "weight_beating_spy_3m", "weight_beating_spy_6m", "holdings"],
+                 "properties": {"sectors": {"type": "array", "items": {"type": "object", "additionalProperties": false,
+                                            "required": ["sector", "etf", "weight"],
+                                            "properties": {"sector": {"type": "string"}, "weight": {"type": "number"},
+                                                           "etf": {"$ref": "#/$defs/str", "description": "null outside the 11 sectors (cash, bonds)"}}}},
+                                "weight_above_sma50": {"$ref": "#/$defs/num", "description": "share of the fund in sectors whose ETF is above its 50-day SMA"},
+                                "weight_above_sma200": {"$ref": "#/$defs/num"},
+                                "weight_beating_spy_3m": {"$ref": "#/$defs/num"}, "weight_beating_spy_6m": {"$ref": "#/$defs/num"},
+                                "holdings": {"$ref": "#/$defs/fund_holdings"}}}
       }
     },
     "event": {
@@ -303,6 +340,88 @@
         "ratio_change_3m": {"$ref": "#/$defs/num"}, "ratio_change_6m": {"$ref": "#/$defs/num"},
         "rs_line_slope": {"$ref": "#/$defs/num"}, "rs_new_high": {"type": ["boolean", "null"]},
         "rs_new_low": {"type": ["boolean", "null"]}
+      }
+    },
+    "relative": {"enum": ["stronger", "weaker", "in_line", null]},
+    "sector_phase": {"enum": ["leading", "weakening", "improving", "lagging", "in_line", null],
+                     "description": "the return against SPY over the window, then the last 20 sessions: leading = stronger and still pulling ahead, weakening = stronger but giving it back, improving = weaker but catching up, lagging = weaker and falling further behind"},
+    "participation": {"enum": ["broad_advance", "narrow_advance", "broad_decline", "narrow_decline", "flat_stronger", "flat_weaker", "in_line", null],
+                      "description": "SPY's return over the window and the equal-weight return against it. SPY up: broad_advance = the average S&P 500 stock gained more, narrow_advance = the largest companies carried the index. SPY down: broad_decline = the average stock lost more, narrow_decline = the largest companies did most of the falling. SPY within 1 percentage point of unchanged: flat_stronger / flat_weaker = the average stock did better / worse. in_line = the two moved together"},
+    "sector_row": {
+      "type": "object", "additionalProperties": false,
+      "required": ["etf", "sector", "rank_3m", "rank_3m_prev", "return_3m", "rel_return_3m", "phase_3m",
+                   "rank_6m", "rank_6m_prev", "return_6m", "rel_return_6m", "phase_6m", "ratio_change_20d", "pct_vs_sma50", "pct_vs_sma200"],
+      "properties": {
+        "etf": {"type": "string"}, "sector": {"type": "string"},
+        "rank_3m": {"type": ["integer", "null"], "description": "by the 3-month return, 1 = strongest"},
+        "rank_3m_prev": {"type": ["integer", "null"], "description": "the same rank 20 sessions earlier"},
+        "return_3m": {"$ref": "#/$defs/num"}, "rel_return_3m": {"$ref": "#/$defs/num", "description": "minus SPY's return"},
+        "phase_3m": {"$ref": "#/$defs/sector_phase"},
+        "rank_6m": {"type": ["integer", "null"]}, "rank_6m_prev": {"type": ["integer", "null"]},
+        "return_6m": {"$ref": "#/$defs/num"}, "rel_return_6m": {"$ref": "#/$defs/num"}, "phase_6m": {"$ref": "#/$defs/sector_phase"},
+        "ratio_change_20d": {"$ref": "#/$defs/num", "description": "change of the ETF / SPY ratio over the last 20 sessions"},
+        "pct_vs_sma50": {"$ref": "#/$defs/num"}, "pct_vs_sma200": {"$ref": "#/$defs/num"}
+      }
+    },
+    "own_sector": {
+      "type": ["object", "null"], "additionalProperties": false,
+      "description": "the row of the symbol's sector, with the symbol against it. Sector and symbol both stronger: the move has its sector behind it. Symbol stronger, sector weaker: the lead is the symbol's own. Symbol weaker, sector stronger: the lag is the symbol's own, and the symbol can still be ahead of SPY (rs.vs_spy). null when the sector is unknown or no sector holds half of a fund",
+      "required": ["etf", "sector", "rank_3m", "rank_3m_prev", "return_3m", "rel_return_3m", "phase_3m",
+                   "rank_6m", "rank_6m_prev", "return_6m", "rel_return_6m", "phase_6m", "ratio_change_20d", "pct_vs_sma50", "pct_vs_sma200",
+                   "basis", "weight", "sector_vs_spy_3m", "symbol_rel_return_3m", "symbol_vs_sector_3m",
+                   "sector_vs_spy_6m", "symbol_rel_return_6m", "symbol_vs_sector_6m"],
+      "properties": {
+        "etf": {"type": "string"}, "sector": {"type": "string"},
+        "basis": {"enum": ["sector", "itself", "largest_weight"], "description": "a stock's sector; the symbol is a sector ETF itself (then symbol_* are null); or the sector that holds at least half of a fund"},
+        "weight": {"$ref": "#/$defs/num", "description": "that sector's share of the fund; null for a stock or a sector ETF"},
+        "rank_3m": {"type": ["integer", "null"]}, "rank_3m_prev": {"type": ["integer", "null"]},
+        "return_3m": {"$ref": "#/$defs/num"}, "rel_return_3m": {"$ref": "#/$defs/num"}, "phase_3m": {"$ref": "#/$defs/sector_phase"},
+        "rank_6m": {"type": ["integer", "null"]}, "rank_6m_prev": {"type": ["integer", "null"]},
+        "return_6m": {"$ref": "#/$defs/num"}, "rel_return_6m": {"$ref": "#/$defs/num"}, "phase_6m": {"$ref": "#/$defs/sector_phase"},
+        "ratio_change_20d": {"$ref": "#/$defs/num"}, "pct_vs_sma50": {"$ref": "#/$defs/num"}, "pct_vs_sma200": {"$ref": "#/$defs/num"},
+        "sector_vs_spy_3m": {"$ref": "#/$defs/relative"}, "sector_vs_spy_6m": {"$ref": "#/$defs/relative"},
+        "symbol_rel_return_3m": {"$ref": "#/$defs/num", "description": "the symbol's return minus the sector ETF's (as rs.vs_sector for a stock)"},
+        "symbol_rel_return_6m": {"$ref": "#/$defs/num"},
+        "symbol_vs_sector_3m": {"$ref": "#/$defs/relative"}, "symbol_vs_sector_6m": {"$ref": "#/$defs/relative"}
+      }
+    },
+    "ratio_to_spy": {
+      "type": ["object", "null"], "additionalProperties": false,
+      "required": ["etf", "return_3m", "spy_return_3m", "rel_return_3m", "vs_spy_3m", "return_6m", "spy_return_6m", "rel_return_6m",
+                   "vs_spy_6m", "ratio_change_20d", "ratio_new_high", "ratio_new_low"],
+      "properties": {
+        "etf": {"type": "string"}, "return_3m": {"$ref": "#/$defs/num"}, "spy_return_3m": {"$ref": "#/$defs/num"},
+        "rel_return_3m": {"$ref": "#/$defs/num"}, "vs_spy_3m": {"$ref": "#/$defs/relative"},
+        "return_6m": {"$ref": "#/$defs/num"}, "spy_return_6m": {"$ref": "#/$defs/num"},
+        "rel_return_6m": {"$ref": "#/$defs/num"}, "vs_spy_6m": {"$ref": "#/$defs/relative"},
+        "ratio_change_20d": {"$ref": "#/$defs/num", "description": "change of the ETF / SPY ratio over the last 20 sessions"},
+        "ratio_new_high": {"type": ["boolean", "null"], "description": "the ratio is at its highest of 252 sessions"},
+        "ratio_new_low": {"type": ["boolean", "null"]}
+      }
+    },
+    "fund_holdings": {
+      "type": ["object", "null"], "additionalProperties": false,
+      "description": "the fund's largest holdings, from the list given to analyze.py --holdings; null without one",
+      "required": ["source", "listed", "used", "weight", "above_sma50", "with_sma50", "above_sma200", "with_sma200",
+                   "up_20d", "fund_return_20d", "contribution_20d", "lifted_20d", "dragged_20d",
+                   "up_3m", "fund_return_3m", "contribution_3m", "lifted_3m", "dragged_3m", "rows"],
+      "properties": {
+        "source": {"type": "string"}, "listed": {"type": "integer"}, "used": {"type": "integer", "description": "with daily bars"},
+        "weight": {"$ref": "#/$defs/num", "description": "their share of the fund; null when a weight was not given"},
+        "above_sma50": {"type": "integer"}, "with_sma50": {"type": "integer", "description": "holdings with enough bars for the average"},
+        "above_sma200": {"type": "integer"}, "with_sma200": {"type": "integer"},
+        "up_20d": {"type": "integer"}, "up_3m": {"type": "integer"},
+        "fund_return_20d": {"$ref": "#/$defs/num"}, "fund_return_3m": {"$ref": "#/$defs/num"},
+        "contribution_20d": {"$ref": "#/$defs/num", "description": "sum of weight x return, an estimate with today's weights"},
+        "contribution_3m": {"$ref": "#/$defs/num"},
+        "lifted_20d": {"$ref": "#/$defs/strings", "description": "up to three that added most (by return when weights are missing)"},
+        "dragged_20d": {"$ref": "#/$defs/strings"}, "lifted_3m": {"$ref": "#/$defs/strings"}, "dragged_3m": {"$ref": "#/$defs/strings"},
+        "rows": {"type": "array", "items": {"type": "object", "additionalProperties": false,
+                 "required": ["symbol", "weight", "return_20d", "return_3m", "contribution_20d", "contribution_3m", "pct_vs_sma50", "pct_vs_sma200"],
+                 "properties": {"symbol": {"type": "string"}, "weight": {"$ref": "#/$defs/num"},
+                                "return_20d": {"$ref": "#/$defs/num"}, "return_3m": {"$ref": "#/$defs/num"},
+                                "contribution_20d": {"$ref": "#/$defs/num"}, "contribution_3m": {"$ref": "#/$defs/num"},
+                                "pct_vs_sma50": {"$ref": "#/$defs/num"}, "pct_vs_sma200": {"$ref": "#/$defs/num"}}}}
       }
     },
     "flow_line": {

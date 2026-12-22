@@ -1,4 +1,4 @@
-"""The ta-3.6 contract (scripts/contract.py, contracts/ta-3.6.schema.json) on a fake FMP (no network).
+"""The ta-3.7 contract (scripts/contract.py, contracts/ta-3.7.schema.json) on a fake FMP (no network).
 
 Every contract must match the schema, and its numbers must be the metrics' numbers. A small JSON Schema checker
 lives here so the tests need nothing beyond pandas, numpy and pytest.
@@ -15,13 +15,14 @@ import analyze
 import chart_patterns as CP
 import config as C
 import contract
+import cross_section as XS
 import extended_hours as EH
 import fetch
 import indicators as I
 import scenarios as SC
 from conftest import synthetic_bars
-from fakes import (DIVIDENDS, ECON, HOLIDAYS, MACRO_EVENTS, NEXT_EX_DATE, NOW, SPY_NEXT_EX_DATE, earnings_history,
-                   macro_rows, market, profile_row)
+from fakes import (ADJ, DIVIDENDS, ECON, FULL, HOLIDAYS, MACRO_EVENTS, NEXT_EX_DATE, NOW, PEERS, SPY_NEXT_EX_DATE,
+                   earnings_history, macro_rows, market, profile_row, series)
 
 ROOT = Path(__file__).resolve().parents[1]
 SCHEMA = json.loads((ROOT / "contracts" / f"{contract.CONTRACT}.schema.json").read_text(encoding="utf-8"))
@@ -464,6 +465,64 @@ def test_context_carries_the_price_action_reading(stock):
     assert validate(out, SCHEMA["properties"]["context_only"]) == []
 
 
+def test_cross_section_is_the_metrics_reading(stock):
+    """3.7: the top-level cross_section block, the same for both horizons."""
+    swing, position, c = stock
+    xs, got = swing["cross_section"], c["cross_section"]
+    assert (got["available"], got["reason"], got["date"], got["fund"]) == (True, None, xs["sectors"]["date"], None)
+    assert got["own_sector"] == {k: xs["own_sector"][k] for k in contract.OWN_SECTOR_KEYS} and got["own_sector"]["etf"] == "XLK"
+    assert got["sectors"]["rows"] == [{k: r[k] for k in contract.SECTOR_KEYS} for r in xs["sectors"]["rows"]]
+    assert {k: v for k, v in got["sectors"].items() if k != "rows"} == {
+        k: xs["sectors"][k] for k in ("ranked", "beating_spy_3m", "beating_spy_6m", "above_sma50", "above_sma200")}
+    for k in ("equal_weight", "small_cap"):
+        assert got["breadth"][k] == {x: xs["breadth"][k][x] for x in contract.RATIO_KEYS}
+    assert got["breadth"]["participation_3m"] == xs["breadth"]["participation_3m"]
+    assert "3.7 adds" in SCHEMA["description"] and "cross_section" in SCHEMA["required"]
+    # without the module (it was unavailable, or an older metrics file) the block says so and stays valid
+    for block in ({"available": False, "reason": "SPY data unavailable", "notes": []}, None):
+        old = [{k: v for k, v in m.items() if k != "cross_section"} | ({"cross_section": block} if block else {}) for m in (swing, position)]
+        c_old = contract.build(*old)
+        why = c_old["cross_section"].pop("reason")
+        assert why and set(c_old["cross_section"].values()) == {False, None}
+        assert validate({**c_old, "cross_section": {**c_old["cross_section"], "reason": why}}, SCHEMA) == []
+    bad = copy.deepcopy(c)
+    bad["cross_section"]["own_sector"]["phase_3m"] = "hot"
+    assert validate(bad, SCHEMA)
+
+
+def test_the_schema_knows_every_cross_section_label():
+    moves = (None, -0.05, 0.0, 0.05)
+    for name, labels in (("relative", {XS.side(a) for a in moves}),
+                         ("sector_phase", {XS.phase(a, b) for a in moves for b in moves}),
+                         ("participation", {XS.participation(a, b) for a in moves for b in moves})):
+        assert labels == set(SCHEMA["$defs"][name]["enum"]), name
+
+
+def test_an_etf_contract_carries_what_the_fund_holds():
+    fake = market(stock="QQQ", stock_start="1999-03-10", profile=profile_row("QQQ", "Technology", "1999-03-10", etf=True),
+                  prices={"NVDA": series("2018-06-19", seed=51), "AVGO": series("2018-06-19", seed=52)})
+    runs = both(fake, "QQQ", holdings=XS.parse_holdings("NVDA:8.9,AVGO,NOPE:1"), holdings_source="issuer, 2026-10-15")
+    c = contract.build(*runs)
+    assert validate(c, SCHEMA) == []
+    own, fund, m = c["cross_section"]["own_sector"], c["cross_section"]["fund"], runs[0]["cross_section"]["fund"]
+    assert (own["etf"], own["basis"], own["weight"]) == ("XLK", "largest_weight", 0.612)
+    assert fund["sectors"] == m["sectors"] and fund["sectors"][-1] == {"sector": "Cash", "etf": None, "weight": 0.004}
+    h = fund["holdings"]
+    assert (h["source"], h["listed"], h["used"], h["weight"]) == ("issuer, 2026-10-15", 3, 2, None)      # one weight is missing
+    assert h["rows"] == [{k: r[k] for k in contract.HOLDING_KEYS} for r in m["holdings"]["rows"]]
+    assert set(h["lifted_3m"]) | set(h["dragged_3m"]) == {"NVDA", "AVGO"}
+
+
+def test_contract_without_the_peer_etfs():
+    gone = {(e, s) for s in PEERS if s not in ("XLK", "IWM") for e in (ADJ, FULL)}
+    c = contract.build(*both(market(earnings=earnings_history("ACME"), blocked=gone)))
+    assert validate(c, SCHEMA) == []
+    xs = c["cross_section"]
+    assert xs["available"] is True and xs["sectors"] is None and xs["own_sector"] is None and xs["date"] is None
+    assert xs["breadth"]["equal_weight"] is None and xs["breadth"]["small_cap"]["etf"] == "IWM"
+    assert xs["breadth"]["participation_3m"] is None
+
+
 def test_shared_blocks_are_the_same_in_both_runs(stock):
     swing, position, c = stock
     for k in contract.SHARED:
@@ -602,13 +661,14 @@ def test_a_symbol_without_dividends_has_none_inside_any_horizon():
 
 def test_an_older_metrics_file_without_the_new_modules_still_builds(stock):
     swing, position, _ = stock
-    old = [{k: v for k, v in m.items() if k not in ("dividends", "macro_events", "extended_hours")} for m in (swing, position)]
+    new = ("dividends", "macro_events", "extended_hours", "cross_section")
+    old = [{k: v for k, v in m.items() if k not in new} for m in (swing, position)]
     c = contract.build(*old)
     assert validate(c, SCHEMA) == []
     assert c["dividend"]["available"] is False and c["macro"]["available"] is False
     assert c["dividend"]["reason"] and c["horizons"]["swing"]["macro_within_horizon"] is None
     assert c["extended_hours"]["available"] is False and "before this module" in c["extended_hours"]["reason"]
-    assert c["horizons"]["swing"]["extended_hours_passed"] is None
+    assert c["horizons"]["swing"]["extended_hours_passed"] is None and c["cross_section"]["available"] is False
 
 
 # ---------------------------------------------------------------------------- extended hours

@@ -17,11 +17,15 @@ NOW = pd.Timestamp("2026-10-16 18:00", tz=NY)          # Friday, after the close
 FMP_ROW_CAP = 5000                                      # what the real endpoint returns at most
 FULL, ADJ = fetch.FULL, fetch.ADJUSTED
 HOLIDAYS, DIVIDENDS, ECON = fetch.HOLIDAYS, fetch.DIVIDENDS, fetch.ECONOMIC_CALENDAR
+SECTOR_WEIGHTS = fetch.SECTOR_WEIGHTS
+PEERS = [*C.SECTOR_ETF.values(), C.EQUAL_WEIGHT, C.SMALL_CAP]    # the ETFs every run reads for the cross-section
 OFFICIAL_BASE = fmp_client.OFFICIAL_BASE
 HOLIDAY_FIXTURE = Path(__file__).resolve().parent / "data" / "nyse_holidays_fmp.json"
 NEXT_EX_DATE = "2026-10-26"        # the stock's declared ex-dividend date after NOW (6 sessions after it)
 SPY_NEXT_EX_DATE = "2026-12-18"    # SPY's (44 sessions after NOW: inside the position horizon only)
 AFTER_HOURS = pd.Timestamp("2026-10-16 17:42", tz=NY)  # time of the last extended-hours trade and quote before NOW
+FUND_WEIGHTS = (("Technology", 61.2), ("Communication Services", 15.1), ("Consumer Cyclical", 12.9), ("Cash", 0.4))
+BROAD_WEIGHTS = (("Technology", 35.6), ("Financial Services", 12.3), ("Healthcare", 10.3), ("Energy", 3.4))
 
 
 @lru_cache(maxsize=None)
@@ -103,6 +107,11 @@ def dividend_rows(symbol, upcoming=NEXT_EX_DATE, first="2011-02-07", amount=0.5,
     return rows[::-1]
 
 
+def sector_weight_rows(symbol, weights=FUND_WEIGHTS):
+    """FMP etf/sector-weightings rows, in percent."""
+    return [{"symbol": symbol, "sector": s, "weightPercentage": w} for s, w in weights]
+
+
 # Economic calendar around NOW (FMP shape, times in UTC). as_of 2026-10-16 -> window 2026-10-16 .. 2027-01-12.
 MACRO_EVENTS = (
     ("2026-10-15 12:30:00", "US", "Inflation Rate YoY (Sep)", "High"),            # before the window
@@ -147,11 +156,12 @@ class FakeClient:
     rows in `dividends` ({symbol: rows}, [] for other symbols); economic-calendar the `macro` rows
     within from..to (by their UTC date), newest first; aftermarket-trade / -quote the rows in `extended`
     ({symbol: (trade row, quote row)}, either None), by default 0.1% above the symbol's last close at
-    AFTER_HOURS. `blocked` restricts any endpoint."""
+    AFTER_HOURS; etf/sector-weightings the rows in `sector_weights` ({symbol: rows}). `blocked` restricts any
+    endpoint."""
 
     def __init__(self, prices, profiles=None, quotes=None, earnings=None, adjusted=None,
                  blocked=(), indicator_rows=None, base=OFFICIAL_BASE, holidays=None, dividends=None, macro=None,
-                 extended=None):
+                 extended=None, sector_weights=None):
         self.prices, self.adjusted = prices, adjusted or {}
         self.profiles, self.quotes, self.earnings = profiles or {}, quotes or {}, earnings or {}
         self.blocked = set(blocked)            # endpoint or (endpoint, symbol) -> 403-style restriction
@@ -160,6 +170,7 @@ class FakeClient:
         self.dividends = dividends or {}
         self.macro = macro_rows() if macro is None else macro
         self.extended = extended or {}
+        self.sector_weights = sector_weights or {}
         self.base = base
         self.stats = {"network_calls": 0, "cache_hits": 0}
         self.restricted, self.errors, self.requests = [], [], []
@@ -191,6 +202,8 @@ class FakeClient:
             return [r for r in self.holidays if self._within(r["date"], params)]
         if endpoint == DIVIDENDS:
             return list(self.dividends.get(sym, []))
+        if endpoint == SECTOR_WEIGHTS:
+            return list(self.sector_weights.get(sym, []))
         if endpoint == ECON:
             if not isinstance(self.macro, list):
                 return self.macro
@@ -265,10 +278,11 @@ class FakeClient:
 
 
 def market(stock="ACME", stock_start="1996-10-01", end="2026-10-16", profile=None, earnings=None, dividends=None, **kw):
-    """A fake FMP with one stock (30 years by default), SPY, XLK and ^VIX, FMP's NYSE holidays and an
-    economic calendar around NOW. The stock and SPY pay quarterly dividends with one declared after NOW
-    (`dividends` = {symbol: rows} replaces them); other symbols pay none."""
+    """A fake FMP with one stock (30 years by default), SPY, the sector ETFs, RSP, IWM and ^VIX, FMP's NYSE holidays
+    and an economic calendar around NOW. The stock and SPY pay quarterly dividends with one declared after NOW
+    (`dividends` = {symbol: rows} replaces them); other symbols pay none. ETFs have sector weights."""
     prices = {
+        **{etf: series("2018-06-19", end, seed=20 + i) for i, etf in enumerate(PEERS)},
         stock: series(stock_start, end, seed=3),
         "SPY": series("1993-01-29", end, seed=5),
         "XLK": series("1998-12-22", end, seed=7),
@@ -280,6 +294,8 @@ def market(stock="ACME", stock_start="1996-10-01", end="2026-10-16", profile=Non
         dividends = {"SPY": dividend_rows("SPY", upcoming=SPY_NEXT_EX_DATE, amount=1.5)}
         if stock != "SPY":
             dividends[stock] = dividend_rows(stock)
+    kw.setdefault("sector_weights", {s: sector_weight_rows(s, BROAD_WEIGHTS if s == "SPY" else FUND_WEIGHTS)
+                                     for s, p in profiles.items() if p["isEtf"]})
     return FakeClient(prices, profiles=profiles, quotes={stock: quote_row(stock), "SPY": quote_row("SPY")},
                       earnings={stock: earnings if earnings is not None else earnings_rows(stock)},
                       dividends=dividends, **kw)

@@ -394,6 +394,42 @@ def test_the_extended_hours_price_reaches_the_chart():
     assert d["extended_hours"] == why and {"module": "extended_hours", "reason": why["reason"]} in d["data_notes"]["skipped"]
 
 
+def test_the_cross_section_reaches_the_chart():
+    import cross_section as XS
+    ctx, plain = _data()                                                    # modules without it: the chart still builds
+    assert plain["cross_section"] == {"available": False, "reason": "cross-section module unavailable"}
+    peers = [*C.SECTOR_ETF.values(), C.EQUAL_WEIGHT, C.SMALL_CAP]
+    ctx["peers"] = {"frames": {s: synthetic_bars(n=600, seed=20 + i) for i, s in enumerate(peers)}, "missing": {}, "price_only": []}
+    xs = XS.build_cross_section(ctx)
+    d = chart.build_chart_data(ctx, {**_modules(ctx), "cross_section": xs})
+    json.dumps(d, allow_nan=False)
+    got = d["cross_section"]
+    assert got["available"] and [r["etf"] for r in got["sectors"]["rows"]] == [r["etf"] for r in xs["sectors"]["rows"]]
+    assert got["window"] == "3m" and got["lines"]["dates"] == [c[0] for c in d["candles"]]
+    assert got["lines"]["RSP"][0] == 100.0 and set(got["lines"]) == {"dates", "spy", "spy_sma200", C.EQUAL_WEIGHT, C.SMALL_CAP}
+    # a drawing that fails costs the card, not the page
+    ctx["peers"]["frames"]["RSP"] = "not a frame"
+    d = chart.build_chart_data(ctx, {**_modules(ctx), "cross_section": xs})
+    assert d["cross_section"]["available"] is False and d["candles"] and any("cross_section" in n for n in d["data_notes"]["notes"])
+
+
+def test_ui_explains_every_cross_section_reading_in_both_languages():
+    """Each block says why it is there, how to read it and how to use it, and every label has its words."""
+    import cross_section as XS
+    js, i18n = (UI / "chart.js").read_text(encoding="utf-8"), (UI / "i18n.js").read_text(encoding="utf-8")
+    moves, sides = (-0.05, 0.0, 0.05), ("stronger", "weaker", "in_line")
+    phases = {XS.phase(a, b) for a in moves for b in moves}
+    names = [f"xs_{block}_{part}" for block in ("sec", "br", "fund") for part in ("why", "read", "use")]
+    names += [f"xs_phase_{p}{x}" for p in phases for x in ("", "_is")] + [f"xs_c_{a}_{b}" for a in sides for b in sides]
+    names += [f"xs_part_{XS.participation(a, b)}" for a in moves for b in moves] + [f"xs_w_{w}" for w in C.RS_WINDOWS]
+    names += [f"sec_{name}" for name in C.SECTOR_ETF] + ["xs_intro", "xs_k_market", "xs_k_breadth", "xs_k_sector", "xs_k_symbol", "xs_k_inside"]
+    assert len(phases) == 5 and len(set(names)) == 9 + 10 + 9 + 7 + 2 + 11 + 6
+    assert {k for k in names if len(re.findall(rf'(?<!\w){re.escape(k)}"?:', i18n)) != 2} == set()          # zh and en
+    assert all(f'helpHtml("{key}"' in js for key in ("xs_sec", "xs_br", "xs_fund"))
+    css = (UI / "chart.css").read_text(encoding="utf-8")
+    assert {css.count(f"{c}:") for c in ("--xs-equal", "--xs-small", "--xs-window")} == {3}   # light, dark by system, dark by choice
+
+
 def test_ui_names_every_event_and_every_price_the_warning_can_list():
     import extended_hours as EH
     js, i18n = (UI / "chart.js").read_text(encoding="utf-8"), (UI / "i18n.js").read_text(encoding="utf-8")

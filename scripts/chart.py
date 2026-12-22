@@ -4,8 +4,9 @@ Chart data and the self-contained chart.html.
 build_chart_data(ctx, modules) turns the analysis context and the module outputs into one
 JSON-safe dict: the last ctx["hz"]["chart_bars"] daily bars (split-adjusted OHLCV), weekly
 candles over the same span, indicator series, levels, the volume profile, Fibonacci levels, classic
-chart patterns, earnings and ex-dividend markers, the scheduled events after the last bar, the extended-hours price
-and the summary panels (regime, conflicts, signal statistics, key numbers, data notes).
+chart patterns, earnings and ex-dividend markers, the scheduled events after the last bar, the extended-hours price,
+the cross-section card (sector ranks, breadth, what a fund holds) and the summary panels (regime, conflicts, signal
+statistics, key numbers, data notes).
 Every number is computed here or in the modules; ui/chart.js only draws.
 
 write_chart_html(chart_data, path) writes one HTML file with ui/chart.css, ui/i18n.js and
@@ -25,6 +26,7 @@ import pandas as pd
 import candlesticks as CS
 import chart_patterns as CP
 import config as C
+import cross_section as XS
 import dividends as D
 import indicators as I
 import price_action as PA
@@ -37,7 +39,7 @@ PROFILE_NOTE = ("Volume profile is a daily-bar approximation: each bar's volume 
                 "its high-low range.")
 LEVEL_KEYS = ("price", "zone_low", "zone_high", "sources", "touches", "holds", "breaks", "flips", "fresh",
               "last_break", "holds_since_break", "volume_share", "score", "round_fill", "distance_pct", "distance_atr")
-MODULE_NAMES = ("market_context", "regime", "trend_momentum", "relative_strength", "mean_reversion",
+MODULE_NAMES = ("market_context", "regime", "trend_momentum", "relative_strength", "cross_section", "mean_reversion",
                 "volume_flow", "volatility", "levels", "multi_timeframe", "event_risk", "dividends",
                 "macro_events", "signals", "price_action", "candlesticks", "chart_patterns", "conflicts", "scenarios", "risk",
                 "extended_hours")
@@ -364,15 +366,20 @@ def _signals(modules: dict, primary: int) -> dict:
     return {"available": True, "primary_horizon": ph, "active": _active_table(sg, primary), "history": sg.get("history")}
 
 
+def _payload(name: str, payload, ctx, modules: dict, win: pd.DataFrame, notes: list) -> dict:
+    """A module's own chart_payload; an error in it leaves the rest of the chart standing."""
+    try:
+        return payload(ctx, modules, win.index)
+    except Exception as exc:
+        notes.append(f"{name} chart data failed ({type(exc).__name__}: {exc})")
+        return {"available": False, "reason": f"chart data failed: {type(exc).__name__}"}
+
+
 def _pattern_block(name: str, payload, ctx, modules: dict, win: pd.DataFrame, primary: int, notes: list) -> dict:
     """A pattern module's chart payload (classic patterns on the main chart, charts 2 and 3): its chart series plus
     its active and library tables."""
     mod = modules.get(name) or {}
-    try:
-        out = payload(ctx, modules, win.index)
-    except Exception as exc:  # the main chart stands without this one
-        notes.append(f"{name} chart data failed ({type(exc).__name__}: {exc})")
-        return {"available": False, "reason": f"chart data failed: {type(exc).__name__}"}
+    out = _payload(name, payload, ctx, modules, win, notes)
     if not out.get("available"):
         return out
     out["primary_horizon"] = int(mod.get("primary_horizon") or primary)
@@ -480,6 +487,7 @@ def build_chart_data(ctx, modules: dict) -> dict:
         "earnings_dates": earnings,
         "events": _events(ctx, modules, win, primary),
         "extended_hours": _extended(modules),
+        "cross_section": _payload("cross_section", XS.chart_payload, ctx, modules, win, notes),
         "regime": _regime(modules),
         "conflicts": _conflicts(modules),
         "signals": _signals(modules, primary),

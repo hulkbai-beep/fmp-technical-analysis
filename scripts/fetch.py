@@ -33,6 +33,7 @@ ADJUSTED = "historical-price-eod/dividend-adjusted"
 HOLIDAYS = "holidays-by-exchange"
 DIVIDENDS = "dividends"
 ECONOMIC_CALENDAR = "economic-calendar"
+SECTOR_WEIGHTS = "etf/sector-weightings"
 
 LIST_MAX = 10  # dates kept per data-quality flag (most recent)
 
@@ -435,6 +436,36 @@ def _benchmark(client, symbol, endpoints, now, start, calendar=None):
     return None, None, problems
 
 
+def fetch_peers(client, symbols, have, endpoints, now, start, calendar) -> dict:
+    """Daily bars of other symbols for the cross-section, one request each and the same request for every analysed
+    symbol, so the cache serves all runs of a day -> {"frames": {symbol: bars}, "missing": {symbol: reason},
+    "price_only": [symbols without dividend-adjusted prices]}. `have` ({symbol: (bars, price basis)}) is already loaded."""
+    out = {"frames": {}, "missing": {}, "price_only": []}
+    for sym in symbols:
+        if sym in have:
+            bars, basis = have[sym]
+        else:
+            bars, dq, problems = _benchmark(client, sym, endpoints, now, start, calendar)
+            if bars is None:
+                out["missing"][sym] = "; ".join(dict.fromkeys(problems)) or "no data returned"
+                continue
+            basis = dq["basis"]
+        out["frames"][sym] = bars
+        if basis == BASIS[FULL]:
+            out["price_only"].append(sym)
+    return out
+
+
+def fetch_fund_sectors(client, symbol) -> tuple[list[dict] | None, str | None]:
+    """An ETF's or fund's sector weights as fractions, the largest first -> (rows|None, reason|None)."""
+    data, problem = fmp_client.get_with_reason(client, SECTOR_WEIGHTS, symbol=symbol)
+    rows = [{"sector": str(r.get("sector") or "").strip(), "weight": _num(str(r.get("weightPercentage")).rstrip("%"))}
+            for r in (data if isinstance(data, list) else []) if isinstance(r, dict)]
+    rows = sorted(({**r, "weight": r["weight"] / 100.0} for r in rows if r["sector"] and (r["weight"] or 0) > 0),
+                  key=lambda r: -r["weight"])
+    return (rows, None) if rows else (None, problem or "no data returned")
+
+
 def load_calendar(client, today) -> tuple[MC.MarketCalendar, str | None]:
     """The NYSE calendar from ONE holidays-by-exchange request (C.HISTORY_START through Dec 31 of the
     year after `today`, so the parameters change once a year and the client's C.CALENDAR_TTL_SECONDS
@@ -508,20 +539,24 @@ def fetch_extended(client, symbol) -> tuple[dict | None, str | None]:
     return rows, None
 
 
-def load_all(client, ticker, now=None, start=None) -> dict:
+def load_all(client, ticker, now=None, start=None, holdings=None, holdings_source=None) -> dict:
     """Fetch and validate everything the analysis needs for `ticker` (see CONTRACT "fetch.py").
     `start` (a date) cuts the history requested for the symbol, e.g. to drop a pre-merger SPAC shell.
-    Raises ValueError when the symbol has no usable price history.
+    `holdings` (cross_section.parse_holdings rows, ETFs and funds only) are the fund's largest holdings, and
+    `holdings_source` says where the list comes from.
+    Raises ValueError when the symbol has no usable price history, or for holdings of a stock.
 
     Requests, in order: profile, holidays-by-exchange, quote, earnings (stocks), /full and
     /dividend-adjusted history, dividends, the benchmarks (SPY unless it is the symbol, the sector
-    ETF for a stock), ^VIX, the economic calendar and, between the last bar's close and the next regular
-    open, the extended-hours trade and quote. The calendar comes before every request the
+    ETF for a stock), ^VIX, the economic calendar, between the last bar's close and the next regular
+    open the extended-hours trade and quote, then the cross-section: the other sector ETFs, C.EQUAL_WEIGHT and
+    C.SMALL_CAP, an ETF's sector weights and its holdings' bars. The calendar comes before every request the
     client caches by the session rule, because it sets the client's cutoff (client.complete_from).
     Besides the bars and benchmarks it returns `calendar` (the NYSE MarketCalendar), `dividends`
     (parse_dividends entries; None when they could not be loaded), `macro_rows` (the economic-calendar
-    rows; None on failure or without a US row), `macro_window` and `extended` (fetch_extended's rows; None
-    during a session, on stale bars or on failure)."""
+    rows; None on failure or without a US row), `macro_window`, `extended` (fetch_extended's rows; None
+    during a session, on stale bars or on failure), `peers` (fetch_peers), `fund_sectors` (an ETF's sector weights)
+    and `holdings` (the given rows with their bars; None without a list)."""
     now = to_ny(now)
     symbol = normalize_symbol(ticker)
     today = pd.Timestamp(now.date())
@@ -538,6 +573,8 @@ def load_all(client, ticker, now=None, start=None) -> dict:
     is_etf = bool(profile and (profile.get("isEtf") or profile.get("isFund")))
     if profile and profile.get("isActivelyTrading") is False:
         notes.append(f"profile reports {symbol} as not actively trading")
+    if holdings and not is_etf:
+        raise ValueError(f"--holdings is for ETFs and funds, and FMP's profile does not list {symbol} as one")
 
     calendar, cal_problem = load_calendar(client, today)
     if cal_problem:
@@ -665,11 +702,26 @@ def load_all(client, ticker, now=None, start=None) -> dict:
         if extended is None:
             unavailable("extended_hours", why)
 
+    # the cross-section: context only, so a missing ETF is reported there and leaves every other module alone
+    def peers(symbols, have):
+        return fetch_peers(client, symbols, have, bench_endpoints, now, bench_start, calendar)
+
+    others = peers([*C.SECTOR_ETF.values(), C.EQUAL_WEIGHT, C.SMALL_CAP],
+                   {} if sector is None else {sector_etf: (sector, basis[sector_etf])})
+    fund_sectors, inside = None, None
+    if is_etf:
+        fund_sectors, why = fetch_fund_sectors(client, symbol)
+        if fund_sectors is None:
+            unavailable("fund_sectors", why)
+        if holdings:
+            inside = {"rows": holdings, "source": holdings_source or "given with --holdings, source not stated",
+                      **peers([h["symbol"] for h in holdings], {})}
+
     return {
         "bars": bars, "spy": spy, "sector": sector, "sector_etf": sector_etf, "vix": vix,
         "profile": profile, "quote": quote, "earnings": earnings, "is_etf": is_etf,
         "calendar": calendar, "dividends": divs, "macro_rows": macro_rows, "macro_window": window,
-        "extended": extended,
+        "extended": extended, "peers": others, "fund_sectors": fund_sectors, "holdings": inside,
         "data_quality": dq, "notes": notes, "skipped": skipped,
         "calls": client.stats["network_calls"] - calls_before,
         "connection": client.describe(),

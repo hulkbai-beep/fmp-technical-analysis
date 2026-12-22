@@ -1,16 +1,17 @@
 #!/usr/bin/env python3
 """
-The ta-3.6 contract: a small, versioned summary of one stock's swing and position runs for other tools.
+The ta-3.7 contract: a small, versioned summary of one stock's swing and position runs for other tools.
 
 metrics.json is internal and may change between versions. The contract is the public interface: within a major
 version fields are only ever added, and renaming or removing one means a new major version (ta-4.0). It selects and
-normalises facts and judges nothing (no "buy", no target of its own). contracts/ta-3.6.schema.json describes every
+normalises facts and judges nothing (no "buy", no target of its own). contracts/ta-3.7.schema.json describes every
 field; tests/test_contract.py checks both.
 
-Blocks that do not depend on the horizon (data quality, the extended-hours price, market, event, dividend, macro,
-volatility, extension, trend, regime, RS, flow, weekly, price-action context) sit at the top; what does (conflicts,
-levels, scenarios, stops, the prices the extended-hours move has passed, earnings, the ex-dividend date and macro
-events inside the horizon, signal and pattern statistics) sits under horizons.swing and horizons.position.
+Blocks that do not depend on the horizon (data quality, the extended-hours price, market, cross-section, event,
+dividend, macro, volatility, extension, trend, regime, RS, flow, weekly, price-action context) sit at the top; what
+does (conflicts, levels, scenarios, stops, the prices the extended-hours move has passed, earnings, the ex-dividend
+date and macro events inside the horizon, signal and pattern statistics) sits under horizons.swing and
+horizons.position.
 
   python scripts/contract.py SWING/metrics.json POSITION/metrics.json [-o contract.json]
   python scripts/analyze.py TICKER --contract contract.json     (runs the other horizon from the cache)
@@ -29,7 +30,7 @@ from pathlib import Path
 import config as C
 import scenarios as SC
 
-CONTRACT = "ta-3.6"   # 1.1 adds event.last_earnings*, targets' kind; 1.2 levels_note, range_95, vol stops;
+CONTRACT = "ta-3.7"   # 1.1 adds event.last_earnings*, targets' kind; 1.2 levels_note, range_95, vol stops;
 #                       2.0 removes event.eps_estimated (no fundamentals); 2.x only add fields:
 #                       2.1 data_quality.calendar_source, dividend, macro, horizons.*.ex_dividend_within_horizon /
 #                       macro_within_horizon / macro_complete (session counts exclude NYSE holidays),
@@ -49,14 +50,32 @@ CONTRACT = "ta-3.6"   # 1.1 adds event.last_earnings*, targets' kind; 1.2 levels
 #                       last_double, last_mtr, and channel_line on each trendline;
 #                       3.5 horizons.*.fibonacci, horizons.*.chart_patterns, extended_hours and
 #                       horizons.*.extended_hours_passed (no existing field changes); 3.6 more kinds in chart_patterns
-#                       (new values of kind, id and the points' labels, no new field)
+#                       (new values of kind, id and the points' labels, no new field); 3.7 cross_section (the sector's rank
+#                       among the 11, breadth proxies, what an ETF holds; no existing field changes)
 HORIZONS = ("swing", "position")
 MACRO_EVENT_KEYS = ("id", "label", "tier", "date", "time_ny", "timing", "session", "trading_days_to")
 MACRO_BRIEF_KEYS = ("id", "label", "tier", "date", "time_ny", "timing", "trading_days_to")
 # Modules computed the same way for both horizons; the contract takes them from the swing run.
 SHARED = ("snapshot", "data_quality", "market_context", "regime", "trend_momentum", "relative_strength",
-          "mean_reversion", "volume_flow", "volatility", "multi_timeframe")
+          "cross_section", "mean_reversion", "volume_flow", "volatility", "multi_timeframe")
 REGIME_STATES = ("uptrend", "downtrend", "range", "transitional", "vol_extreme")
+
+
+def _windows(*names) -> tuple:
+    """("rank_3m", "rank_6m", ...): `names` with {} replaced by each relative-strength window."""
+    return tuple(n.format(w) for w in C.RS_WINDOWS for n in names)
+
+
+SECTOR_KEYS = ("etf", "sector", *_windows("rank_{}", "rank_{}_prev", "return_{}", "rel_return_{}", "phase_{}"),
+               "ratio_change_20d", "pct_vs_sma50", "pct_vs_sma200")
+OWN_SECTOR_KEYS = (*SECTOR_KEYS, "basis", "weight",
+                   *_windows("sector_vs_spy_{}", "symbol_rel_return_{}", "symbol_vs_sector_{}"))
+RATIO_KEYS = ("etf", *_windows("return_{}", "spy_return_{}", "rel_return_{}", "vs_spy_{}"), "ratio_change_20d",
+              "ratio_new_high", "ratio_new_low")
+HOLDING_KEYS = ("symbol", "weight", "return_20d", "return_3m", "contribution_20d", "contribution_3m", "pct_vs_sma50",
+                "pct_vs_sma200")
+HOLDINGS_KEYS = ("source", "listed", "used", "weight", "above_sma50", "with_sma50", "above_sma200", "with_sma200",
+                 *(f"{k}_{w}" for w in ("20d", "3m") for k in ("up", "fund_return", "contribution", "lifted", "dragged")))
 
 
 def _get(d, *keys):
@@ -157,6 +176,26 @@ def _market(mc):
                                             "vs_sma200": _num(sec.get("pct_vs_sma200")), "rs_3m": _num(sec.get("rs_3m")),
                                             "rs_6m": _num(sec.get("rs_6m"))},
     }
+
+
+def _cross_section(xs):
+    """3.7: the symbol's sector among the 11 sector ETFs, breadth proxies and what a fund holds (metrics cross_section)."""
+    def block(b, keys):
+        return _pick(b, keys) if _get(b, "available") else None
+
+    sectors, breadth, fund, holdings = _get(xs, "sectors"), _get(xs, "breadth"), _get(xs, "fund"), _get(xs, "fund", "holdings")
+    return {"available": isinstance(xs, dict) and bool(xs.get("available")), "reason": _reason(xs),
+            "date": _get(sectors, "date"), "own_sector": _pick(_get(xs, "own_sector"), OWN_SECTOR_KEYS),
+            "sectors": None if not _get(sectors, "available") else {
+                **_pick(sectors, ("ranked", *_windows("beating_spy_{}"), "above_sma50", "above_sma200")),
+                "rows": [_pick(r, SECTOR_KEYS) for r in sectors["rows"]]},
+            "breadth": None if not _get(breadth, "available") else {
+                "equal_weight": block(breadth["equal_weight"], RATIO_KEYS), "small_cap": block(breadth["small_cap"], RATIO_KEYS),
+                **_pick(breadth, _windows("participation_{}"))},
+            "fund": None if not _get(fund, "available") else {
+                **_pick(fund, ("sectors", "weight_above_sma50", "weight_above_sma200", *_windows("weight_beating_spy_{}"))),
+                "holdings": None if not _get(holdings, "available") else {
+                    **_pick(holdings, HOLDINGS_KEYS), "rows": [_pick(r, HOLDING_KEYS) for r in holdings["rows"]]}}}
 
 
 def _event(er):
@@ -581,6 +620,7 @@ def build(swing: dict, position: dict) -> dict:
         "company": _company(snap),
         "data_quality": dq,
         "market": _market(_mod(m, "market_context")),
+        "cross_section": _cross_section(m.get("cross_section")),
         "event": event,
         "dividend": _dividend(m.get("dividends")),
         "macro": _macro(m.get("macro_events")),

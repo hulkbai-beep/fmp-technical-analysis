@@ -20,7 +20,8 @@ layouts and the wording rules.
     `p75`, `median_mae`, `edge.*`, `rv20`, `atr_pct`, `adj_coverage`, `expected_move_1sd_pct`,
     `expected_move_95_pct`, `coverage.within_*`, `sigma_h_pct`, `stop_touch_rate.*`, `first_target_touch_rate`,
     `vol_pair_odds.*`, `median_abs_move`, `notional_pct_account`, the Fibonacci `ratio`, `retraced` and
-    `max_retraced`;
+    `max_retraced`, and in `cross_section` every `return_*`, `rel_return_*`, `ratio_change_20d`, `weight*` and
+    `contribution_*`;
   - already 0-100: `*_pctl`, `pctl_1y`, `vol_pctl`, RSI, ADX, DI.
 - `null` means "not computable": say so and give the reason from the module's `notes` or `reason`.
   Never fill it in.
@@ -130,11 +131,52 @@ bullet list, or "No data-quality warnings." Add the calendar line to that list o
 - ^VIX: `market_context.vix.level`, `.pctl_1y`, `.date`.
 - Sector ETF: `market_context.sector.etf`, `.trend_label`, `.pct_vs_sma50`, `.pct_vs_sma200`,
   `.sma200_slope`, `.rs_3m`, `.rs_6m`, `.rs_new_high`, `.rs_new_low`.
+- Cross-section (`cross_section`), over one window `w`: `3m` for swing, `6m` for position. Name the window.
+  - `.own_sector`: `.sector`, `.etf`, `.rank_w` of `.ranked`, `.rank_w_prev` (20 sessions earlier), `.rel_return_w` (the
+    sector minus SPY), `.phase_w`, `.symbol_rel_return_w` (the symbol minus its sector), `.sector_vs_spy_w`,
+    `.symbol_vs_sector_w`, `.basis` and `.weight` (a fund's main sector and its share); next to them
+    `relative_strength.vs_spy.rel_return_w` (the symbol minus SPY): a stock behind a strong sector can still be ahead of
+    the market, so give both numbers;
+  - `.sectors.beating_spy_w`, `.above_sma50`, `.above_sma200`, and `.rows` for the first and the last sector by rank;
+  - `.breadth.participation_w`; `.rel_return_w` of `.breadth.equal_weight` (RSP) and `.breadth.small_cap` (IWM), and
+    `.spy_return_w` of either;
+  - ETFs only, `.fund`: `.weight_above_sma50`, `.weight_beating_spy_w`, and `.holdings` when a list was given: `.used`,
+    `.weight`, `.above_sma50` of `.with_sma50`, `.above_sma200` of `.with_sma200`, `.lifted_20d`, `.dragged_20d`,
+    `.source`, `.missing`.
 
-**Layout:** a three-row table (Benchmark | Reading | Detail).
+**Layout:** a three-row table (Benchmark | Reading | Detail). Then the sub-heading `### Cross-section` (横向背景), the
+sentence that says why it is there, and a table (Question | Reading | How to use it) with one row per question. The
+reader may not know why these readings are in the report, so keep the sentence and the last column in every report:
+- Why it is there: "Most of the other readings compare {ticker} with its own past. These compare it with the rest of the
+  market over the same days, to show whether the backdrop supports it. They are background, not signals."
+  Chinese: "其他读数大多拿 {ticker} 和它自己的过去比，这里拿它和同一段时间的市场比，看大环境有没有配合。只作背景，不是信号。"
 
-**Skipped blocks:** for ETFs the sector block is skipped ("ETF: sector module skipped"). A missing SPY
-or ^VIX block shows its `reason`.
+| Question | How to use it |
+|---|---|
+| Is its sector strong? (板块强不强) | Sector and stock both strong: the advance has its sector behind it. A strong stock in a weak sector rests on its own volume and key levels. (板块和个股都强，上涨有板块配合；个股强而板块弱，更要看它自己的量价和关键价位。) |
+| Does it move on its own or with its sector? (个股自己在走，还是跟着板块) | Separates the stock's own strength or weakness from what its sector gives it. (把个股自己的强弱和板块带来的部分分开。) |
+| Do most stocks back the index? (多数股票有没有跟上指数) | After a narrow advance the index looks better than most stocks, so a bullish signal needs the stock's own volume and price to confirm it. Weak breadth can last for months and does not time a top or a bottom. (涨势窄时指数看着比多数股票好，看涨信号要靠个股自己的量价来确认；宽度弱可以持续几个月，不能用来判断顶部或底部的时间。) |
+| What carries the ETF? (ETF 靠什么在动), ETFs only | If it rises while most large holdings are below their 50-day SMA, the advance rests on the one or two that added most: look at their earnings dates and key levels too. (ETF 在涨而多数大持仓在 50 日线下方，涨势就靠贡献最大的那一两只，它们的财报日和关键价位要一起看。) |
+
+**Labels in words** (a label restates the numbers next to it: give both):
+
+| Code | English | 中文 |
+|---|---|---|
+| `leading` / `weakening` | ahead of SPY and pulling away / ahead but giving it back over the last 20 sessions | 领先：比 SPY 强，还在拉开 / 转弱：比 SPY 强，但近 20 日在回吐 |
+| `improving` / `lagging` | behind SPY but catching up / behind and falling further back | 改善：比 SPY 弱，但在追赶 / 落后：比 SPY 弱，还在掉队 |
+| `stronger` / `weaker` / `in_line` | ahead / behind / less than 1 percentage point apart | 更强 / 更弱 / 同步（相差不到 1 个百分点） |
+| `broad_advance` / `narrow_advance` | SPY rose and the average S&P 500 stock gained more / the largest companies carried it | 涨势宽：个股平均涨得比指数多 / 涨势窄：指数靠大公司带着涨 |
+| `broad_decline` / `narrow_decline` | SPY fell and the average stock lost more / mostly the largest companies fell | 跌势宽：个股平均跌得比指数多 / 跌势窄：跌的主要是大公司 |
+| `flat_stronger` / `flat_weaker` | SPY hardly moved and the average stock did better / worse | 指数走平，个股平均比指数强 / 弱 |
+
+Never turn a rank, a phase or breadth into advice ("rotate into …"), a forecast or a verdict on the stock, and never add
+the rows up. Relative returns are in percentage points.
+
+**Skipped blocks:** for ETFs the sector block of `market_context` is skipped ("ETF: sector module skipped"); the
+cross-section still covers their sectors. A missing SPY or ^VIX block shows its `reason`, and so does an unavailable
+`cross_section`, `.sectors` or `.breadth`. `.own_sector` null: the stock has no sector ETF, or no sector holds half of the
+fund; for a fund give its largest sectors from `.fund.sectors` with their ranks instead. `.fund.holdings` null: say that no
+list of holdings was given, so what carries the ETF is not measured.
 
 ### 3. Regime (市场状态)
 **Fields:**
@@ -549,7 +591,7 @@ about a third of the time, the 95% band stop about 4%).
 ### 12. Methodology & caveats (方法与说明)
 **Content:**
 - **Data:** `data_source`; split-adjusted `/full` prices drive levels, indicators and signals;
-  dividend-adjusted closes drive returns, volatility, beta and the forward-return statistics.
+  dividend-adjusted closes drive returns, volatility, beta, the cross-section and the forward-return statistics.
   `data_quality.adj_coverage`.
 - **Calendar:** trading days count NYSE sessions, exchange holidays excluded
   (`data_quality.calendar.source`: FMP's holiday list with the exchange rules, or the rules alone).
@@ -559,6 +601,8 @@ about a third of the time, the 95% band stop about 4%).
   candles and price action) uses prices that are not dividend-adjusted and drop by each dividend. Quote the
   regime's dividend note here too when there is one. Macro event times are FMP's, converted to New York
   time. The extended-hours price (`extended_hours.source`) is only compared with the close; no other number uses it.
+  RSP and IWM against SPY stand in for advance-decline data, which FMP does not have. For an ETF with holdings, name
+  `cross_section.fund.holdings.source`; what each holding added is estimated with today's weights.
 - **Signal caveats:** one line, pointing to section 7.
 - **Notes:** any `meta.notes`, and `meta.errors` if non-empty (say which module failed; its numbers
   are absent).
@@ -593,6 +637,15 @@ technical analysis for information only, not investment advice.* Chinese: *仅�
 | SPY | below its 200-day SMA (-17.2%) | SMA200 falling (-2.2% over 20 days) |
 | ^VIX | 18.4, 1-year percentile 4 | as of 2026-10-16 |
 | XLK (sector) | Downtrend | 3m relative return vs SPY -10.2% |
+
+### Cross-section
+Most of the other readings compare ACME with its own past. These compare it with the rest of the market over the same
+days (3 months), to show whether the backdrop supports it. They are background, not signals.
+| Question | Reading | How to use it |
+|---|---|---|
+| Is its sector strong? | Technology (XLK) ranks 10 of 11, 9 twenty sessions ago; 10.2 points behind SPY and falling further back (lagging). Strongest: Energy (XLE); 7 of 11 sectors beat SPY | Sector and stock both strong: the advance has its sector behind it. A strong stock in a weak sector rests on its own volume and key levels |
+| Does it move on its own or with its sector? | ACME is 50.4 points ahead of XLK and 40.2 ahead of SPY: a weak sector, and the lead is the stock's own | Separates the stock's own strength or weakness from what its sector gives it |
+| Do most stocks back the index? | SPY -14.6%, RSP 2.1 points ahead of it, IWM 1.4 points behind: a narrow decline, mostly the largest companies fell | After a narrow advance the index looks better than most stocks, so a bullish signal needs the stock's own volume and price to confirm it. Weak breadth can last for months and does not time a top or a bottom |
 
 ## 3. Regime
 **Strong uptrend / normal vol** (type: trend)
@@ -713,7 +766,7 @@ Illustrative arithmetic, not a recommendation.
 
 ## 12. Methodology & caveats
 - Prices: split-adjusted FMP /full for levels, indicators and signals; dividend-adjusted closes for
-  returns, volatility and forward-return statistics.
+  returns, volatility, the cross-section and forward-return statistics.
 - Calendar: trading days count NYSE sessions (FMP's holiday list with the exchange rules).
 - Approximations: daily-bar anchored VWAP and volume profile; two-day earnings move; gaps down on
   ex-dividend bars net of the dividend, while the indicators, trend votes, 52-week range, levels, candles

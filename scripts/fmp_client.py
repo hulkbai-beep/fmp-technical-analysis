@@ -517,6 +517,7 @@ def _probes(symbol, start, end):
         ("dividends", {"symbol": symbol}, ""),
         ("historical-price-eod/full", {"symbol": C.VIX, **window}, f"{C.VIX}, last 30 days"),
         ("economic-calendar", ahead, "next 30 days"),
+        ("etf/sector-weightings", {"symbol": C.SPY}, C.SPY),
         ("aftermarket-trade", {"symbol": symbol}, ""),
         ("aftermarket-quote", {"symbol": symbol}, ""),
         ("technical-indicators/sma", {"symbol": symbol, "periodLength": 50, "timeframe": "1day"},
