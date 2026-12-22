@@ -396,17 +396,17 @@ def _extended_lines(m: dict) -> list[str]:
 
 
 def _cross_lines(m: dict) -> list[str]:
-    """Summary lines for the cross-section over the horizon's window: the sector's rank, the symbol against its sector,
-    and breadth (context only)."""
+    """Summary lines for the cross-section over the horizon's window: the sector's rank with the symbol against its
+    sector, breadth and a fund's largest holdings (context only)."""
     xs, w = m.get("cross_section") or {}, C.XS_WINDOW[m["horizon"]]
-    own, breadth = xs.get("own_sector") or {}, xs.get("breadth") or {}
+    own, breadth, fund = xs.get("own_sector") or {}, xs.get("breadth") or {}, xs.get("fund")
 
     def pp(x):
         return "n/a" if x is None else f"{x * 100:+.1f} pp"
 
     lines = []
     if own.get(f"rank_{w}"):
-        lines.append(f"  sector       : {own['sector']} ({own['etf']}) ranks {own[f'rank_{w}']} of {own['ranked']} over {w}, "
+        lines.append(f"  sector rank  : {own['sector']} ({own['etf']}) is {own[f'rank_{w}']} of {own['ranked']} over {w}, "
                      f"{pp(own[f'rel_return_{w}'])} vs SPY ({own[f'phase_{w}'] or 'phase n/a'})"
                      + (f"; {m['ticker']} {pp(own[f'symbol_rel_return_{w}'])} vs {own['etf']}" if own["basis"] != "itself" else ""))
     if breadth.get("available"):
@@ -414,6 +414,14 @@ def _cross_lines(m: dict) -> list[str]:
         lines.append(f"  breadth      : {(breadth[f'participation_{w}'] or 'n/a').replace('_', ' ')} over {w}: "
                      f"SPY {_pct(etfs[0][f'spy_return_{w}'])}, "
                      + ", ".join(f"{b['etf']} {pp(b[f'rel_return_{w}'])}" for b in etfs))
+    held = (fund or {}).get("holdings") or {}
+    if held.get("available"):
+        moved = [f"{word} by {', '.join(held[key])}" for word, key in (("lifted", "lifted_20d"), ("dragged", "dragged_20d")) if held[key]]
+        lines.append(f"  holdings     : {held['above_sma50']} of {held['with_sma50']} above their 50-day SMA, "
+                     f"{held['above_sma200']} of {held['with_sma200']} above the 200-day"
+                     + (f"; over {C.SLOPE_BARS} sessions {', '.join(moved)}" if moved else "") + f" ({held['source']})")
+    elif fund:
+        lines.append(f"  holdings     : {held.get('reason') or 'not measured: no list given (--holdings)'}")
     return lines
 
 

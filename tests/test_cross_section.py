@@ -269,7 +269,7 @@ def test_the_chart_gets_spy_with_its_sma_and_the_breadth_ratios_from_100():
     assert L["spy"] == [close_to(x) for x in spy["close"].iloc[-126:]]
     assert L["spy_sma200"][-1] == close_to(spy["close"].iloc[-200:].mean()) and L["spy_sma200"][0] is None
     ratio = rsp["close"] / spy["close"]
-    assert L["RSP"][0] == 100.0 and L["RSP"][-1] == pytest.approx(100 * ratio.iloc[-1] / ratio.iloc[-126])
+    assert L["RSP"][0] == pytest.approx(100.0) and L["RSP"][-1] == pytest.approx(100 * ratio.iloc[-1] / ratio.iloc[-126])
     assert set(L["IWM"]) == {None}
     assert XS.chart_payload({**ctx, "horizon": "position"}, m, win)["window"] == "6m"
     assert XS.chart_payload(ctx, {}, win) == {"available": False, "reason": "cross-section module unavailable"}
@@ -390,10 +390,21 @@ def test_cli_prints_the_cross_section_and_takes_a_list_of_holdings(monkeypatch, 
     assert analyze.main(["QQQ", "--horizon", "position", "--out", str(out), "--holdings", "NVDA:8.9"]) == 0
     xs = json.loads((out / "metrics.json").read_text(encoding="utf-8"))["cross_section"]
     assert xs["fund"]["holdings"]["source"] == "given with --holdings, source not stated"
-    lines = {x.split(":")[0].strip(): x for x in capsys.readouterr().out.splitlines()}
-    own, eq = xs["own_sector"], xs["breadth"]["equal_weight"]
-    assert f"Technology (XLK) ranks {own['rank_6m']} of 11 over 6m" in lines["sector"] and "QQQ " in lines["sector"]
+
+    def printed():
+        return {x.split(":")[0].strip(): x for x in capsys.readouterr().out.splitlines()}
+
+    lines, own, eq = printed(), xs["own_sector"], xs["breadth"]["equal_weight"]
+    assert f"Technology (XLK) is {own['rank_6m']} of 11 over 6m" in lines["sector rank"] and "QQQ " in lines["sector rank"]
     assert f"over 6m: SPY {eq['spy_return_6m'] * 100:+.1f}%, RSP " in lines["breadth"] and "IWM " in lines["breadth"]
+    held = xs["fund"]["holdings"]
+    assert f": {held['above_sma50']} of 1 above their 50-day SMA, {held['above_sma200']} of 1 above the 200-day; over 20 sessions " in lines["holdings"]
+    assert lines["holdings"].endswith(" by NVDA (given with --holdings, source not stated)")
+    assert analyze.main(["QQQ", "--out", str(out)]) == 0
+    assert printed()["holdings"].endswith(": not measured: no list given (--holdings)")
+    assert analyze.main(["ACME", "--out", str(out)]) == 0
+    lines = printed()
+    assert "ACME " in lines["sector rank"] and "holdings" not in lines
 
     assert analyze.main(["ACME", "--out", str(tmp_path / "x"), "--holdings", "NVDA:8.9"]) == 1
     assert "--holdings is for ETFs and funds" in capsys.readouterr().err
