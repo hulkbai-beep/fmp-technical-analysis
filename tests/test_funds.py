@@ -235,7 +235,8 @@ def test_ark_csv():
     b"", b"<!DOCTYPE html><html><body>Access denied</body></html>", b"{}", b'{"holdings": 3}', b"{broken", b"PK\x03\x04 broken",
     b"a" * 200_000, b"Ticker,Name\nAAPL,APPLE\n", b"Ticker,Name,Weight (%)\n", b"Ticker,Name,Weight (%)\nAAPL,APPLE,7.8\n",
     xlsx([["Ticker", "Shares"], ["AAPL", "3"]]),
-])
+], ids=("empty", "html", "empty_json", "holdings_no_list", "broken_json", "broken_zip", "one_long_field", "no_weights", "no_rows",
+        "no_date", "xlsx_no_weights"))         # Windows cannot hold a long id in its environment, where pytest puts it
 def test_anything_else_is_not_a_list(blob):
     with pytest.raises(ValueError):
         F.read_list(blob)
@@ -343,7 +344,7 @@ FOREIGN = [(str(2330 + i), f"COMPANY {i}", "Information Technology", 5.0, 100.0)
     ("spread", "its 10 largest holdings are only 24.0% of the fund", ishares([(*r[:3], 2.4, r[4]) for r in TWELVE]), {}, [URL]),
     ("unlisted", "its 10 largest holdings are 50% of the fund, those with US prices only 0%", ishares(FOREIGN), {}, [URL]),
     ("not_stocks", "its list names no stocks", ishares([(*r, "Fixed Income") for r in TWELVE]), {}, [URL]),
-])
+], ids=lambda x: x[:30] if isinstance(x, str) else "-")
 def test_without_a_list_to_measure_there_is_a_reason(code, reason, blob, change, asked):
     out, downloads = fund_list(blob, **change)
     assert "rows" not in out and out["code"] == code and out["reason"].startswith(reason) and downloads == asked
