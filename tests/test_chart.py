@@ -19,6 +19,7 @@ from conftest import synthetic_bars
 
 REPO = Path(__file__).resolve().parents[1]
 UI = REPO / "ui"
+SCRIPTS = REPO / "scripts"
 
 
 # ---------------------------------------------------------------------------- fixtures
@@ -353,7 +354,8 @@ def _macro_event(gid, tier, days):
 
 def test_dividends_and_macro_events_reach_the_chart():
     _, plain = _data()                                                      # modules without them: the chart still builds
-    assert plain["events"] == {"horizon_days": 10, "ex_dividends": [], "macro_tier": 2, "macro": [], "macro_listed_through": None}
+    assert plain["events"] == {"horizon_days": 10, "ex_dividends": [], "macro_tier": 2, "macro": [], "macro_listed_through": None,
+                               "holdings": None}
 
     ctx = _ctx()
     dates, first = ctx["bars"].index, len(ctx["bars"]) - ctx["hz"]["chart_bars"]
@@ -380,6 +382,20 @@ def test_dividends_and_macro_events_reach_the_chart():
     assert ev["macro_listed_through"] is None                               # nothing is missing: nothing to say
 
 
+def test_the_kind_of_fund_and_the_reports_of_its_holdings_reach_the_chart():
+    ctx, plain = _data()
+    assert plain["meta"]["fund"] is None and plain["events"]["holdings"] is None                 # a stock
+    held = {"available": True, "source": "iShares, 2022-04-18", "horizon_days": 10, "no_date": ["BBB"],
+            "rows": [{"symbol": "AAA", "weight": 0.09, "date": "2022-04-28", "calendar_days": 8, "trading_days_est": 6, "within_horizon": True,
+                      "reactions_n": 12, "median_abs_move": 0.05, "fund_effect": 0.0045}], "within": {"symbols": ["AAA"], "weight": 0.09}}
+    risk = {"available": False, "reason": "ETF: earnings module skipped", "notes": [], "holdings": held}
+    ctx.update(is_etf=True, fund={"asset": "equity", "daily_reset": False, "inverse": False, "futures": False, "read": ["volume"]})
+    d = chart.build_chart_data(ctx, {**_modules(ctx), "event_risk": risk})
+    assert d["meta"]["fund"] == ctx["fund"] and d["events"]["holdings"] == held and d["earnings_dates"] == []
+    risk["holdings"] = {"available": False, "reason": "no list"}
+    assert chart.build_chart_data(ctx, {**_modules(ctx), "event_risk": risk})["events"]["holdings"] is None
+
+
 def test_the_extended_hours_price_reaches_the_chart():
     ctx, plain = _data()
     assert plain["extended_hours"] == {"available": False, "reason": "extended_hours module unavailable"}
@@ -392,6 +408,57 @@ def test_the_extended_hours_price_reaches_the_chart():
     why = {"available": False, "reason": "the regular session has opened"}
     d = chart.build_chart_data(ctx, {**_modules(ctx), "extended_hours": why})
     assert d["extended_hours"] == why and {"module": "extended_hours", "reason": why["reason"]} in d["data_notes"]["skipped"]
+
+
+def test_the_cross_section_reaches_the_chart():
+    import cross_section as XS
+    ctx, plain = _data()                                                    # modules without it: the chart still builds
+    assert plain["cross_section"] == {"available": False, "reason": "cross-section module unavailable"}
+    peers = [*C.SECTOR_ETF.values(), C.EQUAL_WEIGHT, C.SMALL_CAP]
+    ctx["peers"] = {"frames": {s: synthetic_bars(n=600, seed=20 + i) for i, s in enumerate(peers)}, "missing": {}, "price_only": []}
+    xs = XS.build_cross_section(ctx)
+    d = chart.build_chart_data(ctx, {**_modules(ctx), "cross_section": xs})
+    json.dumps(d, allow_nan=False)
+    got = d["cross_section"]
+    assert got["available"] and [r["etf"] for r in got["sectors"]["rows"]] == [r["etf"] for r in xs["sectors"]["rows"]]
+    assert got["window"] == "3m" and got["lines"]["dates"] == [c[0] for c in d["candles"]]
+    assert got["lines"]["RSP"][0] == pytest.approx(100.0) and set(got["lines"]) == {"dates", "spy", "spy_sma200", C.EQUAL_WEIGHT, C.SMALL_CAP}
+    # a drawing that fails costs the card, not the page
+    ctx["peers"]["frames"]["RSP"] = "not a frame"
+    d = chart.build_chart_data(ctx, {**_modules(ctx), "cross_section": xs})
+    assert d["cross_section"]["available"] is False and d["candles"] and any("cross_section" in n for n in d["data_notes"]["notes"])
+
+
+def test_ui_explains_every_cross_section_reading_in_both_languages():
+    """Each block says why it is there, how to read it and how to use it, and every label has its words."""
+    import cross_section as XS
+    js, i18n = (UI / "chart.js").read_text(encoding="utf-8"), (UI / "i18n.js").read_text(encoding="utf-8")
+    moves, sides = (-0.05, 0.0, 0.05), ("stronger", "weaker", "in_line")
+    phases = {XS.phase(a, b) for a in moves for b in moves}
+    names = [f"xs_{block}_{part}" for block in ("sec", "br", "fund") for part in ("why", "read", "use")]
+    names += [f"xs_phase_{p}{x}" for p in phases for x in ("", "_is")] + [f"xs_c_{a}_{b}" for a in sides for b in sides]
+    names += [f"xs_part_{XS.participation(a, b)}" for a in moves for b in moves] + [f"xs_w_{w}" for w in C.RS_WINDOWS]
+    names += [f"sec_{name}" for name in C.SECTOR_ETF] + ["xs_intro", "xs_k_market", "xs_k_breadth", "xs_k_sector", "xs_k_symbol", "xs_k_inside"]
+    names += ["xs_hold_lifted", "xs_hold_dragged"]
+    assert len(phases) == 5 and len(set(names)) == 9 + 10 + 9 + 7 + 2 + 11 + 6 + 2
+    assert {k for k in names if len(re.findall(rf'(?<!\w){re.escape(k)}"?:', i18n)) != 2} == set()          # zh and en
+    assert all(f'helpHtml("{key}"' in js for key in ("xs_sec", "xs_br", "xs_fund"))
+    css = (UI / "chart.css").read_text(encoding="utf-8")
+    assert {css.count(f"{c}:") for c in ("--xs-equal", "--xs-small", "--xs-window")} == {3}   # light, dark by system, dark by choice
+
+
+def test_ui_says_how_to_read_every_kind_of_fund_and_why_holdings_were_not_measured():
+    import funds as F
+    js, i18n = (UI / "chart.js").read_text(encoding="utf-8"), (UI / "i18n.js").read_text(encoding="utf-8")
+    rules = [f"fd_{rule}{x}" for rule in ("reset", "inverse", "not_stocks", "gaps", "roll", "volume", "reports") for x in ("", "_is")]
+    kinds = [f"fd_kind_{k}" for k in (*F.NOT_STOCKS, "foreign_equity", "reset", "inverse")]
+    fetched = re.findall(r'nothing\("(\w+)"|"code": "(\w+)"', (SCRIPTS / "fetch.py").read_text(encoding="utf-8"))
+    codes = {a or b for a, b in fetched} | {"no_bars"}
+    assert codes == {"reset", "not_stocks", "issuer", "failed", "spread", "unlisted", "no_bars"}
+    for key in (*rules, *kinds, *(f"xs_none_{c}" for c in codes), "fd_same", "lg_holdings", "k_holdings", "xs_th_report"):
+        assert len(re.findall(rf"\b{key}:", i18n)) == 2, key
+    assert all(re.findall(r"xs_none_issuer: .*", i18n)[i].count(name) for i in (0, 1) for name in F.ISSUERS)
+    assert 'key: "holdings"' in js
 
 
 def test_ui_names_every_event_and_every_price_the_warning_can_list():

@@ -20,6 +20,8 @@ fmp-technical-analysis skill.
 - A host that sends no HTTP response (timeout, refused, DNS) is tried twice; after that the
   client raises Unreachable at once for every later request, so a down proxy fails a run in
   about one timeout instead of retrying each endpoint.
+- download() gets one public file from another site (a fund issuer's list of holdings, see funds.py).
+  That request never carries the API key.
 
 Connection settings (environment variables):
   FMP_API_KEY       Official FMP key, or the token a proxy service gave you. Required unless the key file
@@ -47,6 +49,7 @@ CLI:
 from __future__ import annotations
 
 import hashlib
+import http.client
 import json
 import os
 import shutil
@@ -69,6 +72,11 @@ OFFICIAL_HOSTS = {"financialmodelingprep.com", "www.financialmodelingprep.com"}
 AUTH_STYLES = ("header", "bearer", "x-api-key", "query")
 PREFIX_CANDIDATES = ("stable", "")
 USER_AGENT = "fmp-technical-analysis-skill/1.0"
+
+# download(): files from other sites
+DOWNLOAD_AGENT = "etf-holdings-reader/1.0"   # says what is asking, and nothing about who
+DOWNLOAD_TIMEOUT = 20                        # seconds; the file is optional, so one try
+DOWNLOAD_MAX_BYTES = 10_000_000              # the largest list read so far has 5 MB (Vanguard's VXUS)
 
 DAY = 86400
 TTL_BY_ENDPOINT = {
@@ -181,6 +189,16 @@ def key_from_file() -> str:
     except (OSError, UnicodeDecodeError):
         return ""
     return lines[0].strip() if lines else ""
+
+
+class _SameHost(urllib.request.HTTPRedirectHandler):
+    """Follows a redirect only to another https address on the host that was asked."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        asked, to = urllib.parse.urlsplit(req.full_url), urllib.parse.urlsplit(newurl)
+        if to.scheme != "https" or to.hostname != asked.hostname:
+            raise FMPError(f"{asked.hostname} redirects to another site")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
 class FMPClient:
@@ -467,19 +485,53 @@ class FMPClient:
             except (OSError, ValueError):
                 pass
         data = self._fetch(endpoint, params)
-        if self.use_cache:
-            # write-then-rename so a parallel reader never sees a half-written file
-            tmp = path.with_name(f"{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
-            try:
-                path.parent.mkdir(parents=True, exist_ok=True)
-                tmp.write_text(json.dumps(data), encoding="utf-8")
-                os.replace(tmp, path)
-            except OSError:
-                try:
-                    tmp.unlink()
-                except OSError:
-                    pass
+        self._store(path, json.dumps(data).encode("utf-8"))
         return data
+
+    def _store(self, path, content: bytes):
+        """Write a cache file: write-then-rename, so a parallel reader never sees a half-written one."""
+        if not self.use_cache:
+            return
+        tmp = path.with_name(f"{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            tmp.write_bytes(content)
+            os.replace(tmp, path)
+        except OSError:
+            try:
+                tmp.unlink()
+            except OSError:
+                pass
+
+    def download(self, url, ttl=DAY) -> bytes:
+        """One public file from another site, kept in the cache for `ttl` seconds like a response of FMP's.
+
+        Not an FMP request: it has no API key and none of the connection settings (the certificate is always checked), and
+        it is not in `stats`. Cookies last for this one call (VanEck sets one on the way to the file). Any failure is a
+        plain FMPError and says nothing about whether FMP can be reached."""
+        host = urllib.parse.urlsplit(url).hostname
+        if not host or not url.startswith("https://"):
+            raise FMPError(f"not an https address: {url[:80]}")
+        path = self.cache_dir / f"download__{host}__{hashlib.sha1(url.encode('utf-8')).hexdigest()[:16]}.bin"
+        if self.use_cache and not self.refresh and path.exists() and self._is_fresh("download", path, ttl):
+            try:
+                return path.read_bytes()
+            except OSError:
+                pass
+        opener = urllib.request.build_opener(urllib.request.HTTPSHandler(context=ssl.create_default_context()),
+                                             urllib.request.HTTPCookieProcessor(), _SameHost())
+        request = urllib.request.Request(url, headers={"User-Agent": DOWNLOAD_AGENT, "Accept": "*/*"})
+        try:
+            with opener.open(request, timeout=DOWNLOAD_TIMEOUT) as resp:
+                content = resp.read(DOWNLOAD_MAX_BYTES + 1)
+        except urllib.error.HTTPError as e:
+            raise FMPError(f"{host} answered HTTP {e.code}") from None
+        except (OSError, http.client.HTTPException) as e:      # URLError and timeouts are OSErrors
+            raise FMPError(f"no file from {host} ({getattr(e, 'reason', None) or type(e).__name__})") from None
+        if len(content) > DOWNLOAD_MAX_BYTES:
+            raise FMPError(f"the file from {host} is larger than {DOWNLOAD_MAX_BYTES // 1_000_000} MB")
+        self._store(path, content)
+        return content
 
     def record_failure(self, endpoint, exc, params):
         """Note an optional endpoint that failed: plan restrictions go to `restricted`, the rest to `errors`."""
@@ -536,6 +588,8 @@ def _probes(symbol, start, end):
         ("dividends", {"symbol": symbol}, ""),
         ("historical-price-eod/full", {"symbol": C.VIX, **window}, f"{C.VIX}, last 30 days"),
         ("economic-calendar", ahead, "next 30 days"),
+        ("etf/sector-weightings", {"symbol": C.SPY}, C.SPY),
+        ("etf/info", {"symbol": C.SPY}, C.SPY),
         ("aftermarket-trade", {"symbol": symbol}, ""),
         ("aftermarket-quote", {"symbol": symbol}, ""),
         ("technical-indicators/sma", {"symbol": symbol, "periodLength": 50, "timeframe": "1day"},

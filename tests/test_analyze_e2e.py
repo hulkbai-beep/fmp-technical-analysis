@@ -17,7 +17,7 @@ from fakes import (ADJ, DIVIDENDS, ECON, FULL, HOLIDAYS, MACRO_EVENTS, NEXT_EX_D
                    FakeClient, bid_ask_row, earnings_history, macro_rows, market, profile_row, series, trade_row)
 
 TOP_KEYS = ["ticker", "as_of", "data_source", "horizon", "snapshot", "data_quality", "market_context",
-            "regime", "trend_momentum", "relative_strength", "mean_reversion", "volume_flow", "volatility",
+            "regime", "trend_momentum", "relative_strength", "cross_section", "mean_reversion", "volume_flow", "volatility",
             "levels", "multi_timeframe", "event_risk", "dividends", "macro_events", "signals", "price_action",
             "candlesticks", "chart_patterns", "conflicts", "scenarios", "risk", "extended_hours", "meta"]
 MODULES = TOP_KEYS[6:-1]
@@ -99,7 +99,7 @@ def test_stock_swing_run():
     fake = stock_market()
     m, chart_data = run(fake)
     meta = m["meta"]
-    assert meta["network_calls"] == 15 and meta["cache_hits"] == 0      # the pinned call budget, after the close
+    assert meta["network_calls"] == 27 and meta["cache_hits"] == 0      # the pinned call budget, after the close
     assert meta["skipped"] == {} and meta["restricted"] == [] and meta["modules_unavailable"] == {}
     assert all(m[k]["available"] for k in MODULES)
     assert m["ticker"] == "ACME" and m["horizon"] == "swing" and m["as_of"] == "2026-10-16"
@@ -243,7 +243,7 @@ def test_during_a_session_the_extended_hours_check_does_not_apply():
     why = m["extended_hours"]["reason"]
     assert m["as_of"] == "2026-10-15" and why.startswith("the 2026-10-16 regular session has opened since the 2026-10-15 close")
     assert m["meta"]["skipped"] == {"extended_hours": why} == m["meta"]["modules_unavailable"]
-    assert m["meta"]["network_calls"] == 13                 # neither feed is asked
+    assert m["meta"]["network_calls"] == 25                 # neither feed is asked
     assert chart_data["extended_hours"]["available"] is False
 
 
@@ -325,7 +325,7 @@ def test_proxy_data_source_is_named():
 def test_spy_skips_earnings_sector_and_rs_vs_spy():
     fake = etf_market("SPY", "1993-01-29", sector="Financial Services")
     m, chart_data = run(fake, "SPY")
-    assert m["meta"]["network_calls"] == 12
+    assert m["meta"]["network_calls"] == 27
     assert set(m["meta"]["skipped"]) == {"earnings", "sector"}
     dv = m["dividends"]
     assert dv["available"] and dv["pays_dividends"] and dv["next_ex_dividend"]["date"] == SPY_NEXT_EX_DATE
@@ -345,10 +345,9 @@ def test_spy_skips_earnings_sector_and_rs_vs_spy():
 def test_other_etf_keeps_rs_vs_spy_and_skips_sector():
     fake = etf_market("QQQ", "1999-03-10")
     m, _ = run(fake, "QQQ")
-    assert m["meta"]["network_calls"] == 13                # no earnings, no sector ETF
+    assert m["meta"]["network_calls"] == 28                # no earnings; the cross-section's ETFs, the fund and its weights
     assert m["dividends"]["available"] and m["dividends"]["pays_dividends"] is True     # ETFs pay dividends too
     assert m["macro_events"]["available"]
-    assert not fake.calls_to(ADJ, "XLK")
     rs = m["relative_strength"]
     assert rs["vs_spy"]["available"] is True and rs["vs_sector"]["available"] is False
     assert rs["beta_1y"] is not None
@@ -403,7 +402,7 @@ def test_restricted_calendar_dividends_and_macro_leave_their_modules_unavailable
     fake = stock_market(blocked={HOLIDAYS, DIVIDENDS, ECON})
     m, _ = run(fake)
     meta = m["meta"]
-    assert meta["network_calls"] == 15 and set(meta["restricted"]) == {HOLIDAYS, DIVIDENDS, ECON}
+    assert meta["network_calls"] == 27 and set(meta["restricted"]) == {HOLIDAYS, DIVIDENDS, ECON}
     assert set(meta["skipped"]) == {"dividends", "macro_events"}
     for name in ("dividends", "macro_events"):
         assert m[name]["available"] is False and m[name]["reason"].startswith("restricted:"), name
@@ -570,14 +569,14 @@ def test_same_day_rerun_with_the_real_client_asks_only_for_the_extended_hours_pr
     """Within five minutes not even that: the other horizon's run of the same report sees the same price."""
     make, cache = real_client
     first, _ = analyze.run_analysis("ACME", client=make(), now=NOW)
-    assert first["meta"]["network_calls"] == 15 and first["meta"]["errors"] == []
+    assert first["meta"]["network_calls"] == 27 and first["meta"]["errors"] == []
     assert first["dividends"]["available"] and first["macro_events"]["available"]
     assert first["data_quality"]["calendar"]["source"] == "fmp+rules"
     stamp = NOW.timestamp()                       # the cache was written right after the close
     for f in cache.glob("*.json"):
         os.utime(f, (stamp, stamp))
     second, _ = analyze.run_analysis("ACME", client=make(minutes), now=NOW)
-    assert second["meta"]["network_calls"] == calls and second["meta"]["cache_hits"] == 15 - calls
+    assert second["meta"]["network_calls"] == calls and second["meta"]["cache_hits"] == 27 - calls
     drop = ("meta",)
     assert {k: v for k, v in first.items() if k not in drop} == {k: v for k, v in second.items() if k not in drop}
     assert not any("TEST-KEY-XYZ" in f.read_text(encoding="utf-8") or "TEST-KEY-XYZ" in f.name
@@ -601,7 +600,7 @@ def test_cli_writes_metrics_and_chart(cli, tmp_path, capsys):
     html = (out / "chart.html").read_text(encoding="utf-8")
     assert 'id="ta-data"' in html and "TAChart.boot" in html
     text = capsys.readouterr().out
-    for piece in ("ACME  swing  as of 2026-10-16", "metrics.json", "chart.html", "regime", "conflicts", "API calls    : 15",
+    for piece in ("ACME  swing  as of 2026-10-16", "metrics.json", "chart.html", "regime", "conflicts", "API calls    : 27",
                   f"ex-dividend  : {NEXT_EX_DATE} (6 trading days), $0.5",
                   "macro events : CPI 2026-10-20, FOMC rate decision 2026-10-28 (tier 1, inside the 10-day horizon)",
                   "post-market at 2026-10-16 17:42 New York time (+0.1%"):

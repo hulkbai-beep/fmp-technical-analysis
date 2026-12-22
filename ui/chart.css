@@ -15,6 +15,7 @@
   --shadow: 0 4px 16px rgba(0, 0, 0, .10);
   --ema: #b45309; --wedge: #7c3aed; --tr-zone: rgba(100, 116, 139, .10); --tr-strip: rgba(100, 116, 139, .45);
   --fib: #8a6d00; --cp: #1b1f24; --eh: #b45309;
+  --xs-equal: #2a78d6; --xs-small: #eb6834; --xs-window: rgba(100, 116, 139, .10);
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
@@ -32,6 +33,7 @@
     --shadow: 0 4px 16px rgba(0, 0, 0, .45);
     --ema: #e0a33a; --wedge: #a78bfa; --tr-zone: rgba(148, 163, 184, .10); --tr-strip: rgba(148, 163, 184, .4);
     --fib: #d6b24a; --cp: #e6e9ee; --eh: #f5a742;
+    --xs-equal: #3987e5; --xs-small: #d95926; --xs-window: rgba(148, 163, 184, .13);
   }
 }
 :root[data-theme="dark"] {
@@ -49,6 +51,7 @@
   --shadow: 0 4px 16px rgba(0, 0, 0, .45);
   --ema: #e0a33a; --wedge: #a78bfa; --tr-zone: rgba(148, 163, 184, .10); --tr-strip: rgba(148, 163, 184, .4);
   --fib: #d6b24a; --cp: #e6e9ee; --eh: #f5a742;
+  --xs-equal: #3987e5; --xs-small: #d95926; --xs-window: rgba(148, 163, 184, .13);
 }
 
 * { box-sizing: border-box; }
@@ -81,13 +84,13 @@ button { font: inherit; }
 /* layout: the chart spans the full width; key levels and notes below it, side panels on their right;
    everything stacks on narrow screens */
 .ta-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(610px, 1.25fr); grid-template-rows: auto 1fr;
-  grid-template-areas: "main main" "pa pa" "cs cs" "below side"; gap: 14px; margin-top: 14px; align-items: start; }
+  grid-template-areas: "main main" "xs xs" "pa pa" "cs cs" "below side"; gap: 14px; margin-top: 14px; align-items: start; }
 .ta-main { grid-area: main; } .ta-side { grid-area: side; } .ta-below { grid-area: below; }
-.ta-pa { grid-area: pa; } .ta-cs { grid-area: cs; }
+.ta-xs { grid-area: xs; } .ta-pa { grid-area: pa; } .ta-cs { grid-area: cs; }
 .ta-side, .ta-below { display: grid; gap: 14px; min-width: 0; align-items: start; }
 .ta-below { grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); }
 @media (max-width: 1080px) {
-  .ta-grid { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; grid-template-areas: "main" "pa" "cs" "side" "below"; }
+  .ta-grid { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; grid-template-areas: "main" "xs" "pa" "cs" "side" "below"; }
 }
 /* charts 2 and 3: the chart with its reading on the right; stacked below 1080px */
 .ta-pgrid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 400px); gap: 16px; align-items: start; }
@@ -95,6 +98,24 @@ button { font: inherit; }
 .ta-pchart, .ta-pside { min-width: 0; }
 .ta-pkey { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; color: var(--muted); margin: 0 0 4px; }
 .ta-pkey i { display: inline-block; width: 12px; height: 8px; border-radius: 2px; margin-right: 4px; vertical-align: 0; }
+/* the cross-section card: this run's reading, then each block with its own explanation under it */
+.ta-xhead { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px 12px; }
+.ta-xhead h3 { margin: 0; } .ta-xs h4 { margin: 0 0 6px; font-size: 13.5px; }
+.ta-xs .ta-xsum { background: var(--row); border-radius: 8px; padding: 8px 12px; margin: 10px 0 16px; } .ta-xs .ta-xsum b { font-weight: 650; }
+.ta-xbr .ta-readout { min-height: 20px; } .ta-xph { display: inline-block; margin-right: 12px; }
+.ta-xgrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 28px; align-items: start; }
+@media (max-width: 1080px) { .ta-xgrid { grid-template-columns: minmax(0, 1fr); } }
+.ta-xfund { border-top: 1px solid var(--border); margin-top: 16px; padding-top: 14px; } .ta-xfund .ta-list { margin: 0 0 16px; }
+.ta-why { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 12px; font-size: 12.5px; margin: 12px 0 0; }
+.ta-xfund .ta-why { margin: 0; }
+.ta-why dt { color: var(--muted); font-weight: 650; } .ta-why dd { margin: 0; }
+.ta-xtab td { vertical-align: middle; } .ta-xtab th { white-space: normal; vertical-align: bottom; line-height: 1.3; }
+.ta-xmove { display: inline-block; width: 24px; font-size: 11px; text-align: left; }
+.ta-xown { display: block; color: var(--muted); font-size: 11.5px; font-weight: 500; line-height: 1.2; }
+.ta-table td.ta-xb { width: 50%; } .ta-xb div { display: flex; align-items: center; gap: 6px; } .ta-xb div > :last-child { width: 38px; flex: none; }
+.ta-xbar { position: relative; flex: 1 1 40px; min-width: 40px; height: 10px; }
+.ta-xbar i { position: absolute; top: 0; height: 100%; } .ta-xbar u { position: absolute; top: -3px; bottom: -3px; border-left: 1px solid var(--faint); }
+.ta-xbar .up { background: var(--up); border-radius: 0 3px 3px 0; } .ta-xbar .dn { background: var(--down); border-radius: 3px 0 0 3px; }
 .ta-lib { margin-top: 12px; font-size: 12.5px; }
 .ta-lib summary { cursor: pointer; color: var(--muted); font-weight: 600; }
 .ta-list li.dim { color: var(--muted); }
@@ -214,4 +235,7 @@ button { font: inherit; }
   .ta-range button { padding: 3px 8px; }
   .ta-ticker { font-size: 21px; }
   .ta-stat .v { font-size: 16px; }
+  .ta-xtab { font-size: 12px; } .ta-xtab th, .ta-xtab td { padding: 5px 3px; } .ta-xtab .l .ta-sub { display: block; line-height: 1.2; }
+  .ta-table td.ta-xb { width: auto; } .ta-xtab.w .ta-xbar { display: none; }      /* no room for the bar next to the weights */
+  .ta-xmove { width: 20px; } .ta-xs .ta-xsum { padding: 8px 10px; gap: 5px 10px; } .ta-why { gap: 4px 10px; }
 }

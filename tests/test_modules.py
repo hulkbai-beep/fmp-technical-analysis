@@ -407,10 +407,51 @@ def test_earnings_reactions_capped_and_same_day_upcoming():
     assert not any("fewer than" in n for n in out["notes"])
 
 
+def test_the_reports_of_a_funds_holdings():
+    """Every holding is flat but for the bar after each report, so its usual two-day move is known."""
+    bars = _calendar_bars()
+    idx = bars.index
+
+    def holding(jump, past, days_ahead=None, end=None):
+        close = np.full(len(idx), 100.0)
+        for i in past:
+            close[i + 1:] *= 1 + jump
+        rows = [{"date": day(idx[i]), "reported": True} for i in past]
+        if days_ahead:
+            rows.append({"date": day(idx[-1] + pd.offsets.BDay(days_ahead)), "reported": False})
+        return bars_from_close(close, start=idx[0]).iloc[:end], rows
+
+    eight = range(40, 280, 30)
+    inside = {"AAA": holding(-0.05, eight, 9), "BBB": holding(0.10, eight[:7], 4), "CCC": holding(0.02, eight, 30),
+              "DDD": holding(0.02, eight), "EEE": holding(0.02, eight, end=-C.STALE_BDAYS - 1), "FFF": holding(0.02, (), 9)}
+    weights = {"AAA": 0.2, "BBB": 0.1, "CCC": 0.05, "DDD": 0.04, "EEE": 0.03, "FFF": 0.02, "GGG": 0.01}
+    holdings = {"rows": [{"symbol": s, "weight": w} for s, w in weights.items()], "source": "issuer, 2026-10-15",
+                "frames": {s: df for s, (df, _) in inside.items()}, "reports": {s: r for s, (_, r) in inside.items()}}
+    ctx = make_ctx(bars, is_etf=True, holdings=holdings)
+    out = M.build_event_risk(ctx)["holdings"]
+    assert (out["available"], out["source"], out["horizon_days"]) == (True, "issuer, 2026-10-15", 10)
+    rows = {r["symbol"]: r for r in out["rows"]}
+    assert list(rows) == ["BBB", "AAA", "FFF", "CCC"]                                      # by date, then by weight
+    assert [r["trading_days_est"] for r in rows.values()] == [4, 9, 9, 30]
+    assert out["within"] == {"symbols": ["BBB", "AAA", "FFF"], "weight": pytest.approx(0.32)}
+    assert (rows["AAA"]["reactions_n"], rows["AAA"]["median_abs_move"]) == (8, pytest.approx(0.05))
+    assert rows["AAA"]["fund_effect"] == pytest.approx(0.05 * 0.2)
+    # seven past reports are too few to call a move usual, and without any there is no move
+    assert (rows["BBB"]["reactions_n"], rows["BBB"]["median_abs_move"], rows["BBB"]["fund_effect"]) == (7, pytest.approx(0.10), None)
+    assert (rows["FFF"]["reactions_n"], rows["FFF"]["median_abs_move"], rows["FFF"]["fund_effect"]) == (0, None, None)
+    assert out["no_date"] == ["DDD"]                      # EEE has no current bars: the cross-section names it as left out
+    holdings["rows"][0]["weight"] = None                                                   # AAA, inside the horizon
+    out = M.build_event_risk(ctx)["holdings"]
+    assert out["within"]["weight"] is None and [r["fund_effect"] for r in out["rows"]] == [None, None, None, pytest.approx(0.02 * 0.05)]
+    nothing = M.build_event_risk(make_ctx(bars, is_etf=True, holdings={"code": "issuer", "reason": "no reader"}))["holdings"]
+    assert nothing == {"available": False, "reason": "no reader"}
+
+
 def test_event_risk_skips():
     bars = _calendar_bars()
     etf = M.build_event_risk(make_ctx(bars, is_etf=True, earnings=[{"date": "2024-03-01"}]))
-    assert etf == {"available": False, "reason": "ETF: earnings module skipped", "notes": []}
+    assert etf == {"available": False, "reason": "ETF: earnings module skipped", "notes": [],
+                   "holdings": {"available": False, "reason": "no report dates for its largest holdings"}}
     none = M.build_event_risk(make_ctx(bars, skipped={"earnings": "HTTP 403: premium endpoint"}))
     assert not none["available"] and none["reason"] == "HTTP 403: premium endpoint"
 

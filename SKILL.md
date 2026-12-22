@@ -1,15 +1,18 @@
 ---
 name: fmp-technical-analysis
-description: Technical analysis of one US-listed stock or ETF from Financial Modeling Prep (FMP) daily data - market regime, trend and moving averages, RSI, MACD, momentum, relative strength vs SPY and the sector ETF, volume flow, volatility, support/resistance and Fibonacci levels, classic chart patterns (head and shoulders, triangles, wedges, flags, cups), back-tested signal statistics, Al Brooks-style price action (trend vs trading range, H2/L2, wedges, double tops and bottoms, trend reversals, failed breakouts, measured moves) and candlestick patterns with their own statistics, event risk (earnings, ex-dividend dates and scheduled US macro releases inside the horizon), scenarios and risk arithmetic, plus three interactive charts. Use it when the user asks for technical analysis, a chart, support/resistance, moving averages, RSI, MACD, momentum, price action, Al Brooks, candlestick or chart patterns, Fibonacci or the trend of a ticker, including in Chinese (技术面, 技术分析, K线形态, 价格行为, 支撑阻力, 斐波那契, 头肩, 双顶, 杯柄, 均线, 趋势, 走势).
+description: Technical analysis of one US-listed stock or ETF from Financial Modeling Prep (FMP) daily data - market regime, trend and moving averages, RSI, MACD, momentum, relative strength vs SPY and sectors, breadth, volume flow, volatility, support/resistance and Fibonacci levels, classic chart patterns (head and shoulders, triangles, wedges, flags, cups), back-tested signal statistics, Al Brooks-style price action (trend vs trading range, H2/L2, wedges, double tops and bottoms, trend reversals, failed breakouts, measured moves) and candlestick patterns with their own statistics, event risk (earnings, ex-dividend dates and scheduled US macro releases inside the horizon), scenarios and risk arithmetic, plus three interactive charts. Use it when the user asks for technical analysis, a chart, support/resistance, moving averages, RSI, MACD, momentum, price action, Al Brooks, candlestick or chart patterns, Fibonacci or the trend of a ticker, including in Chinese (技术面, 技术分析, K线形态, 价格行为, 支撑阻力, 斐波那契, 头肩, 双顶, 杯柄, 均线, 趋势, 走势).
 ---
 
 # Technical analysis (FMP)
 
-`scripts/analyze.py` fetches daily bars, benchmarks, earnings and ex-dividend dates, the NYSE holiday
-list, the US economic calendar and, between a close and the next open, the last extended-hours price from
-FMP. It computes every number and writes `metrics.json` plus a self-contained `chart.html` with three
+`scripts/analyze.py` fetches daily bars, benchmarks, the 11 sector ETFs, earnings and ex-dividend dates, the
+NYSE holiday list, the US economic calendar and, between a close and the next open, the last extended-hours
+price from FMP; for an ETF also the list of its holdings, from the issuer's own site. It computes every number and
+writes `metrics.json` plus a self-contained `chart.html` with three
 charts: indicators with levels, Fibonacci, classic chart patterns and the dates of earnings, ex-dividends
-and macro events; price action after Al Brooks; and candlestick patterns. Claude then writes `report.md`
+and macro events; price action after Al Brooks; and candlestick patterns. A card between them shows the
+cross-section: sector ranks, market breadth and what an ETF holds, each with why it is there and how to use
+it. Claude then writes `report.md`
 from `metrics.json` only, following `references/report_template.md`. Python does the arithmetic; Claude
 does the explaining. The output describes conditions and historical base rates. It carries no scores,
 ratings or overall bias, and it is not advice.
@@ -21,8 +24,11 @@ ratings or overall bias, and it is not advice.
    computer the variable is set; on claude.ai and in the phone app, which have no environment variables, the
    user's private copy of the skill carries the key file. The file is never committed (`.gitignore`); never
    print, show or copy its contents. claude.ai's code sandbox reaches FMP only if `financialmodelingprep.com`
-   is on the user's allowed sites (Settings > Capabilities). On claude.ai and the phone, send `chart.html` and
-   the report to the user as files: a path in the workspace is no use there.
+   is on the user's allowed sites (Settings > Capabilities). An ETF's list of holdings comes from its issuer's
+   site instead, so for ETFs these need to be on that list too: `www.ishares.com`, `www.ssga.com`,
+   `dng-api.invesco.com`, `www.vaneck.com`, `investor.vanguard.com`, `assets.ark-funds.com`. A missing one stops
+   nothing but that list (code `failed`, see step 2 of the workflow). On claude.ai and the phone, send `chart.html`
+   and the report to the user as files: a path in the workspace is no use there.
 2. **The connector only when the key cannot be used:** there is no key at all, or a run with the key stops
    because FMP cannot be reached (`cannot reach ...`, a proxy or network refusal, HTTP 403 from the sandbox's
    proxy rather than from FMP) or because the key is refused (`InvalidKey`). Then, if the FMP connector's tools
@@ -51,7 +57,8 @@ python scripts/connector.py run analyze.py TICKER --horizon swing
 3. Run the same command again. It takes 3 to 5 rounds; the last one prints the script's normal output with its
    normal exit code. Never write an analysis from the raw connector results: the figures come from the script.
 
-About 15 calls for one stock. The other horizon, or `--contract`, then needs none.
+About 27 calls for one stock and 49 for an ETF, two of them for each of its ten holdings. The other horizon, or
+`--contract`, then needs none.
 Connector mode needs the saved results as files. Claude Code saves large results to files; claude.ai and the phone
 app keep every result in the conversation, so there the 18-year price history cannot reach the script: use the key
 file there, and if it cannot be used either, say so rather than copying price rows by hand.
@@ -97,13 +104,23 @@ the skill, or connect FMP in Claude's connector settings. Prices are kept for an
    `swing` (default) is days to weeks, with a 10-day primary horizon. `position` is months, with a
    60-day horizon and a weekly chart. 短线 / 波段 → swing; 中线 / 中长线 → position.
 2. **Run** from the skill folder:
-   `python scripts/analyze.py TICKER --horizon swing|position [--out DIR] [--refresh] [--history-start YYYY-MM-DD] [--contract PATH]`.
+   `python scripts/analyze.py TICKER --horizon swing|position [--out DIR] [--refresh] [--history-start YYYY-MM-DD] [--contract PATH] [--holdings LIST --holdings-source TEXT]`.
    - Output goes to `./ta-output/<TICKER>_<as_of>/` by default.
-   - Add `--contract PATH` only when another tool needs the ta-3.6 contract: the other horizon also runs,
+   - Add `--contract PATH` only when another tool needs the ta-3.7 contract: the other horizon also runs,
      from the cache, and the contract covers both (see "Contract for other tools").
-   - An uncached run makes 13 API calls for a stock, 11 for an ETF and 10 for SPY, plus 2 for the
-     extended-hours price when it runs between a close and the next open. A same-day re-run makes 0, or
-     only those 2 once they are more than 5 minutes old.
+   - **An ETF needs nothing extra.** The run finds out what kind of fund it is and reads its ten largest holdings from
+     the file its issuer publishes (iShares, SPDR, Invesco, VanEck, Vanguard and ARK; FMP's own list needs its highest
+     plan). When `cross_section.fund.holdings.available` is false, `code` says why:
+     - `issuer` (no reader for that company, for example Schwab or Global X) or `failed` (no file this time, or an old
+       one): look the ten largest up on the issuer's page (web search, never from memory) and run again with
+       `--holdings "AVGO:8.95,AMD:8.89,MU:8.66" --holdings-source "iShares, 2026-12-18"`, weights in percent. When they
+       cannot be found, say that this part was not measured;
+     - `reset`, `not_stocks`, `spread` or `unlisted`: a list would not help, so do not look for one. Say why.
+   - An uncached run makes 25 API calls for a stock and 46 for an ETF: its ten holdings take two each, their bars and
+     their report dates (26 without a list; SPY needs one less). Between a close and the next open 2 more fetch the
+     extended-hours price. The issuer's file is one request, and not one of FMP's. 17 of the calls (SPY, ^VIX, the 11
+     sector ETFs, RSP, IWM and the two calendars) are the same for every symbol, so the next one that day needs about
+     8, an ETF up to 29. A same-day re-run makes 0, or only those 2 once they are more than 5 minutes old.
    - Exit codes: 0 means OK, 1 a data or symbol problem, 2 an API key problem
      (without a key, use the connector: see above). Relay the message
      printed on stderr.
@@ -116,11 +133,16 @@ the skill, or connect FMP in Claude's connector settings. Prices are kept for an
 5. **Reply** with a short summary:
    - when `extended_hours.alert` is true, that first: the price and its New York time, how far it is from the
      close (% and ATR), and which triggers, stops and targets it has already passed (`passed`);
+   - for an ETF, what kind of fund it is when that changes how the chart reads: `reset` and `inverse` in
+     `snapshot.fund.read` come before every other reading;
    - the regime, with the dividend note from `regime.notes` when there is one, and the conflicts;
    - the nearest support and resistance, and the zone the close is in when `levels.current_zone` is set,
      labelled reference only (仅供参考);
    - the swing structure (`trend_momentum.structure`: higher or lower highs and lows) with its
      invalidation price, and a trendline (`levels.trendlines`) when one is close or was just broken;
+   - the cross-section (`cross_section`) in one or two sentences, with what each reading is for: the sector's
+     rank and whether it is rising, whether the symbol is ahead of its sector, whether most stocks back the index's
+     move and, for an ETF, how many of its largest holdings are above their 50-day SMA and which ones moved it (context);
    - the horizon's 1σ range and calibrated 95% range (±2.4σ, not ±2σ), and the volatility stop with
      how often a stop that far away was touched in calibration;
    - any active signals, each with its n;
@@ -130,7 +152,8 @@ the skill, or connect FMP in Claude's connector settings. Prices are kept for an
    - a classic chart pattern (`chart_patterns`) that is forming, with the close that would break it, or that
      broke in the last bars, with its measured target and what voids it (context); the nearest Fibonacci
      retracement (`levels.fibonacci`) when the close is within about 1 ATR of it;
-   - the earnings date if it falls inside the horizon;
+   - the earnings date if it falls inside the horizon; for an ETF, which of its largest holdings report inside it and
+     their share of the fund (`event_risk.holdings`);
    - the next ex-dividend date if it falls inside the horizon (`dividends.within_horizon`), with its
      amount: the price opens lower by about that much for mechanical reasons; when none is announced but
      `dividends.projected_in_horizon` puts one or more inside, about how many and their total;
@@ -165,6 +188,36 @@ the skill, or connect FMP in Claude's connector settings. Prices are kept for an
 - **SMA100 is a reference, not a vote.** The 100-day SMA (`trend_momentum.sma.sma100`) is widely watched,
   so say where the close sits against it, but it is not in the SMA stack (20/50/200), the regime votes
   or the signals; never let it decide the trend.
+- **An ETF is not read like a stock** (`snapshot.fund`). A stock is one company; an ETF's price is the value of what
+  it holds. SMAs, patterns, levels, signal statistics and the risk arithmetic are the same for both. What differs is
+  listed in `snapshot.fund.read`; say each one that is there, in a sentence:
+
+  | `read` | What it changes |
+  |---|---|
+  | `reset` | A leveraged or inverse fund delivers its multiple for one day. Held longer, the result is not the multiple of the longer move, and a choppy market costs it money. Its long SMAs, levels and 52-week range are distorted: read the index or stock it tracks first |
+  | `inverse` | It rises when what it tracks falls, so a bullish reading here is a bearish one there |
+  | `not_stocks` | Bonds, a commodity, crypto or volatility: no sector to rank, no companies inside. Strength against SPY says which kind of asset money prefers, not who leads |
+  | `gaps` | What it tracks, or part of it, trades while New York is closed: a gap is no breakout by itself, and a stop can be jumped overnight |
+  | `roll` | It holds futures and rolls them, so over the years its price drifts away from the spot price and old levels mean little |
+  | `volume` | Shares are created and redeemed on demand, so RVOL, OBV and A/D say less about who is stronger than they do for a stock: secondary |
+
+  An ETF has no earnings of its own. The risk sits in its largest holdings: `event_risk.holdings` has the next report
+  of each, its weight and its usual move (`fund_effect` = that move × the weight: an estimate without a direction). A
+  report of a holding is not a conflict and not a signal.
+- **The cross-section is background** (`cross_section`: 3-month window for swing, 6-month for position). Most readings
+  compare the symbol with its own past; this block compares it with the market over the same days:
+  - `own_sector` and `sectors` separate what the symbol does on its own from what its sector gives it: a lead over a
+    weak sector is the stock's own and rests on its own volume and levels; a lag behind a strong sector is its own too,
+    even while it is ahead of SPY (`relative_strength.vs_spy`);
+  - `breadth` says whether the average stock (RSP, equal weight) and small companies (IWM) move with SPY. A narrow
+    advance (`narrow_advance`) means the index looks better than most stocks. The two ETFs stand in for
+    advance-decline data, which FMP does not have;
+  - `fund` (ETFs) says what carries the ETF: its sectors and its largest holdings, with the source and date of the list;
+  - whenever you give one of these readings, say in a few words why it matters: the template has the wording;
+  - none of them is a signal, times a top or a bottom, or changes another reading. Never turn a rank into advice to
+    move to another sector, and never use a sector's strength to talk away a conflict;
+  - a very large stock is a big part of its own sector ETF and of SPY (NVDA, AAPL and MSFT in XLK, AMZN and TSLA in
+    XLY), so its gap to them is smaller than its gap to the other members.
 - **Swing structure and trendlines are readings, not votes.** `trend_momentum.structure` and
   `multi_timeframe.weekly.structure` say whether the swing highs and lows are rising or falling (Dow
   theory) and give the swing whose break ends the sequence (`invalidation`); `levels.trendlines` gives the
@@ -257,7 +310,9 @@ the skill, or connect FMP in Claude's connector settings. Prices are kept for an
 | `--out` | folder | `./ta-output/<TICKER>_<as_of>/` | where `metrics.json` and `chart.html` go |
 | `--refresh` | flag | off | ignore the cache and fetch everything again |
 | `--history-start` | `YYYY-MM-DD` | IPO date | ignore the symbol's history before this date (e.g. a pre-merger SPAC shell) |
-| `--contract` | file path | off | also write the ta-3.6 contract for another tool (both horizons; see below) |
+| `--holdings` | `AVGO:8.95,AMD:8.89,…` | the issuer's list | an ETF's largest holdings, weights in percent and optional (at most 15, two requests each): used instead of the issuer's own list, for one the run cannot read |
+| `--holdings-source` | text | "source not stated" | where that list comes from and its date; shown next to it |
+| `--contract` | file path | off | also write the ta-3.7 contract for another tool (both horizons; see below) |
 | `FMP_BASE_URL` | URL | unset (official FMP) | only for a third-party proxy |
 | `FMP_TLS_VERIFY` | `0` / `1` | `1` | `0` only per process, only for a proxy; ignored for the official host |
 | `FMP_CACHE_DIR` | folder | `~/.cache/fmp-technical` | response cache (never contains the key) |
@@ -266,17 +321,17 @@ the skill, or connect FMP in Claude's connector settings. Prices are kept for an
 All analysis thresholds live in `scripts/config.py`, and each run records them in
 `meta.config_snapshot`.
 
-## Contract for other tools (ta-3.6)
+## Contract for other tools (ta-3.7)
 
-Tools that build on this skill (a decision engine, a screener) read the **ta-3.6 contract**, not
+Tools that build on this skill (a decision engine, a screener) read the **ta-3.7 contract**, not
 `metrics.json`, whose layout is internal and may change.
 - `python scripts/analyze.py TICKER --contract out.json` writes it: the requested horizon runs as usual and
   the other one runs from the same-day cache, so it costs no extra API calls.
 - `python scripts/contract.py SWING/metrics.json POSITION/metrics.json [-o out.json]` builds it from two saved
   runs of the same ticker and day. Give each run its own `--out`: by default both horizons write to the same
   folder.
-- `contracts/ta-3.6.schema.json` describes every field. Horizon-independent blocks (data quality, market,
-  earnings, dividend, macro, extended hours, volatility, extension, trend, regime, RS, flow, weekly,
+- `contracts/ta-3.7.schema.json` describes every field. Horizon-independent blocks (data quality, market,
+  cross-section, earnings, dividend, macro, extended hours, volatility, extension, trend, regime, RS, flow, weekly,
   price-action context) sit at the top; the conflicts, zones (`low` / `high`), `price_location`, scenarios, reference stops,
   earnings, the ex-dividend date and macro events inside the horizon, Fibonacci, and signal and pattern
   statistics (with `confirmed`, the same-regime edge test) sit under `horizons.swing` and
@@ -365,6 +420,19 @@ Tools that build on this skill (a decision engine, a screener) read the **ta-3.6
 - 3.6 adds no field and changes no reading: `chart_patterns` finds more kinds (`double_top`, `double_bottom`,
   `triple_top`, `triple_bottom`, `rectangle`, `rising_wedge`, `falling_wedge`, `cup_handle`), so `kind`, `id` and the
   `points` labels take new values.
+- 3.7 adds `cross_section` and changes no existing field. It is context: nothing else is computed from it.
+  - `own_sector`: the symbol's sector among the 11 SPDR sector ETFs (its rank by 3- and 6-month return, the rank 20
+    sessions earlier, its return against SPY and its `phase`: `leading`, `weakening`, `improving`, `lagging`,
+    `in_line`) and the symbol against it; for a fund, the sector that holds at least half of it;
+  - `sectors`: the same for all 11, with how many beat SPY and how many are above their 50- and 200-day SMAs;
+  - `breadth`: RSP (the S&P 500 with equal weights) and IWM (small caps) against SPY, and `participation_3m` / `_6m`:
+    whether a rise or fall of SPY is broad or carried by the largest companies;
+  - `fund` (ETFs): its sector weights and its largest holdings: how many are above their averages and which ones
+    added to or cost the fund most; without a list to measure `holdings` is null and `holdings_reason` says why;
+  - next to it, for ETFs only: `company.fund`, the kind of fund (`asset`, `daily_reset`, `inverse`, `futures`) and
+    `read`, the ids of the readings that need care (the table under "Interpretation rules"); `event.holdings`, the next
+    report of each large holding; and per horizon `holdings_reporting`, the ones that report inside it and their
+    weight together. All are null for a stock; `event.next_earnings` and `earnings_within_horizon` stay as they are.
 - It selects facts and judges nothing; position sizing is left to the caller. Fields are only ever added
   within a major version; renaming or removing one means a new major version, and `tests/test_contract.py` checks the
   output against the schema.
@@ -373,7 +441,13 @@ Tools that build on this skill (a decision engine, a screener) read the **ta-3.6
 
 - **ETFs:** no earnings or sector block, and SPY has no RS vs SPY. These show as skipped
   (`meta.skipped`, `meta.modules_unavailable`). That is expected, not an error. ETFs still get the
-  ex-dividend date and the macro events.
+  ex-dividend date, the macro events, the reports of their holdings and the cross-section: `cross_section.own_sector` is
+  the sector that holds at least half of the fund (null when none does), and `cross_section.fund` its sector weights and
+  largest holdings. `--holdings` is refused for a stock.
+- **An issuer's list** carries its own date: the day before for most, the last month-end for Vanguard. Lists older than
+  60 days are not used. A holding is left out, and named in `fund.holdings.missing`, when it has no US listing, when
+  FMP has no current bars for it, or when its price on the list is not the one FMP has (the ticker belongs to another
+  company there). The files are for personal use: iShares states so in its own.
 - **Non-payers:** `dividends.pays_dividends` is false when FMP lists no dividends (TSLA) or none in the
   last 400 days and none is announced. Say "no dividends" in one line. When a payer has no next ex-date
   announced yet (`next_ex_dividend` null), say so with the note: one declared later may still fall inside
@@ -389,7 +463,9 @@ Tools that build on this skill (a decision engine, a screener) read the **ta-3.6
   the economic calendar, `dividends` or `macro_events` is unavailable with its `reason` (without
   dividends, gaps down on ex-dividend bars are not adjusted; `levels.notes` says so). Without both
   extended-hours endpoints, `extended_hours` is unavailable: say that the run cannot tell whether the price
-  has moved since the close. All are listed in `meta.restricted`.
+  has moved since the close. Without `etf/sector-weightings`, a fund's `cross_section.own_sector` is null. The sectors
+  are ranked while at least 8 of the 11 ETFs have data; `cross_section.notes` names the missing ones. All are listed in
+  `meta.restricted`.
 - **Calendar fallback:** if FMP's holiday list cannot be loaded, the built-in NYSE rules give the trading
   days (`data_quality.calendar.source` is "rules", `.problem` says why). They match FMP's closed days for
   1991-2028; only a closure announced at short notice (a national day of mourning) can be missing.
@@ -414,12 +490,14 @@ Tools that build on this skill (a decision engine, a screener) read the **ta-3.6
 
 - `python scripts/fmp_client.py check [SYMBOL]` shows the connection route, the auth style and
   which endpoints work on this plan, including the NYSE holiday list (`holidays-by-exchange`),
-  `dividends`, the `economic-calendar` (next 30 days) and the extended-hours price (`aftermarket-trade`,
-  `aftermarket-quote`). Run it first for any FMP error.
+  `dividends`, the `economic-calendar` (next 30 days), ETF sector weights (`etf/sector-weightings`) and the
+  extended-hours price (`aftermarket-trade`, `aftermarket-quote`). Run it first for any FMP error.
 - Exit code 2 or HTTP 401 means the key is wrong or missing. After `setx`, open a new terminal.
 - "certificate verify failed" on the official API: something on the network (a corporate proxy or
   antivirus HTTPS scanning) is intercepting the connection. Do not turn verification off; the client
   keeps it on for the official host anyway. With a third-party proxy, see Setup 3.
+- `cross_section.fund.holdings.code` is `failed`: `reason` names the issuer's site and its answer. It has nothing to do
+  with FMP or the key. Run again later, or pass the list with `--holdings`.
 - `python scripts/crosscheck.py TICKER` compares the skill's SMA(50), SMA(100) and RSI(14) with FMP's own
   indicator endpoints. Use it when a number looks off.
 - `python scripts/fmp_client.py clear-cache` deletes cached responses and the saved proxy detection.

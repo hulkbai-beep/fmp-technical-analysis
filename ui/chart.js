@@ -1,10 +1,10 @@
 // Technical-analysis chart for chart.html and the local app (ui/index.html): hand-drawn SVG, no
 // libraries. TAChart.render(root, data) draws the header, the main chart (candles, SMAs, anchored
 // VWAPs, support/resistance zones, earnings and ex-dividend markers, the scheduled events after the
-// last candle, volume-profile sidebar, volume / RSI / RS
-// sub-panels), chart 2 (price action after Al Brooks), chart 3 (candlestick patterns) and the side
-// panels from the JSON that scripts/chart.py builds. Every number shown comes from that JSON; this
-// file only lays it out (weekly candles are precomputed too).
+// last candle, volume-profile sidebar, volume / RSI / RS sub-panels), the cross-section card (sector
+// ranks, breadth, what an ETF holds and how to read an ETF), chart 2 (price action after Al Brooks), chart 3 (candlestick
+// patterns) and the side panels from the JSON that scripts/chart.py builds. Every number shown comes
+// from that JSON; this file only lays it out (weekly candles are precomputed too).
 (function (global) {
   "use strict";
 
@@ -146,8 +146,18 @@
   }
 
   // ------------------------------------------------------------------ header and side panels
+  // an ETF is not read like a stock: meta.fund.read names the readings that need care (scripts/funds.py), and texts with a
+  // wording of their own take kindOf: "" a stock, "etf" a fund of stocks, "other" a fund of something else
+  const reads = (d, rule) => (d.meta?.fund?.read || []).includes(rule);
+  const kindOf = d => !d.meta?.is_etf ? "" : reads(d, "not_stocks") ? "other" : "etf";
+  const ruleHtml = (rule, a = []) => `<b>${esc(t("fd_" + rule))}</b> ${esc(t(`fd_${rule}_is`, ...a))}`;
+  const FUND_WARNINGS = ["reset", "inverse"];      // these change how the whole chart reads, so they stand above it
+
   function headerHtml(d) {
-    const m = d.meta || {}, k = d.key_numbers || {};
+    const m = d.meta || {}, k = d.key_numbers || {}, fund = m.fund || {}, held = d.events?.holdings;
+    const badges = !m.is_etf ? [] : [t("etf"), fund.asset && fund.asset !== "equity" ? tv("fd_kind_", fund.asset) : null,
+      fund.daily_reset ? t(fund.inverse ? "fd_kind_inverse" : "fd_kind_reset") : null].filter(Boolean);
+    const warnings = FUND_WARNINGS.filter(rule => reads(d, rule));
     const hz = m.horizon ? `${t(m.horizon)} · ${m.primary_horizon} ${I18N.lang() === "zh" ? "日" : "d"}` : "";
     const tile = (key, val, sub = "", cls = "") =>
       `<div class="ta-stat"><div class="k">${esc(key)}</div><div class="v ${cls}">${val}</div>${sub ? `<div class="s">${sub}</div>` : ""}</div>`;
@@ -164,10 +174,13 @@
     ];
     if (isNum(k.expected_move_1sd_pct)) tiles.push(tile(t("k_move", k.expected_move_horizon ?? m.primary_horizon), "±" + esc(fmtPct(k.expected_move_1sd_pct, 1))));
     if (ne) tiles.push(tile(t("k_next_e"), esc(ne.date), isNum(ne.calendar_days) ? esc(t("days_away", ne.calendar_days, ne.trading_days_est)) : ""));
+    if (held) tiles.push(tile(t("k_holdings"), esc(t("hr_count", held.within.symbols.length)),
+      esc(t("hr_tile", held.horizon_days, held.within.weight ? fmtPct(held.within.weight, 0) : ""))));
     return `<div class="ta-head"><h1 class="ta-ticker">${esc(m.ticker)}</h1>${m.name ? `<span class="ta-name">${esc(m.name)}</span>` : ""}
-        ${hz ? `<span class="ta-badge">${esc(hz)}</span>` : ""}${m.is_etf ? `<span class="ta-badge">${esc(t("etf"))}</span>` : ""}</div>
+        ${hz ? `<span class="ta-badge">${esc(hz)}</span>` : ""}${badges.map(x => `<span class="ta-badge">${esc(x)}</span>`).join("")}</div>
       <div class="ta-sub">${esc(t("as_of"))} ${esc(m.as_of)} · ${esc(t("source"))}: ${esc(m.data_source)}</div>
-      <div class="ta-stats">${tiles.join("")}</div>${eh?.alert ? extendedHtml(eh, m) : ""}`;
+      <div class="ta-stats">${tiles.join("")}</div>
+      ${warnings.length ? `<div class="ta-warn ta-eh">${warnings.map(rule => ruleHtml(rule)).join(" ")}</div>` : ""}${eh?.alert ? extendedHtml(eh, m) : ""}`;
   }
   // the extended-hours warning: the price has left the close every reading uses, and which of the run's own prices it has passed
   function extendedHtml(eh, m) {
@@ -356,6 +369,7 @@
     const ev = d.events || {};
     if ((ev.ex_dividends || []).length) items.push({ key: "exdiv", label: t("lg_exdiv"), color: "var(--muted)", sw: "box", title: t("exdiv_title") });
     if ((ev.macro || []).length) items.push({ key: "macro", label: t("lg_macro"), color: "var(--text)", sw: "dash", title: t("macro_title", ev.horizon_days, ev.macro_tier) });
+    if (ev.holdings?.within.symbols.length) items.push({ key: "holdings", label: t("lg_holdings"), color: "var(--text)", sw: "dash", title: t("holdings_title", ev.horizon_days) });
     if (d.extended_hours?.alert) items.push({ key: "extended", label: t("k_" + d.extended_hours.session), color: "var(--eh)", sw: "dash" });
     return items;
   }
@@ -463,6 +477,11 @@
     const nextD = nextOf("exdiv", ev.ex_dividends), nextE = nextOf("earnings", d.earnings_dates);
     const coming = (on("macro") ? ev.macro || [] : []).filter(m => ahead(m.trading_days_to)).map(m => ({ k: m.trading_days_to, date: m.date,
       name: tv("mc_", m.id), minor: m.tier > 1, tip: t("macro_tip", tv("mcl_", m.id), m.date, m.time_ny, m.trading_days_to) }));
+    // an ETF's largest holdings: one muted event for each date on which some of them report
+    const reports = new Map();
+    for (const r of (on("holdings") && ev.holdings?.rows || []).filter(r => ahead(r.trading_days_est))) reports.set(r.date, [...(reports.get(r.date) || []), r]);
+    for (const [date, rs] of reports) coming.push({ k: rs[0].trading_days_est, date, name: t("hr_event", rs.map(r => r.symbol)), minor: true,
+      tip: t("hr_tip", rs.map(r => isNum(r.weight) ? t("hr_weight", r.symbol, fmtPct(r.weight, 1)) : r.symbol).join(t("sep")), date, rs[0].trading_days_est) });
     if (ahead(nextD?.trading_days_to)) coming.push({ k: nextD.trading_days_to, date: nextD.date, name: t("lg_exdiv"), tip: exdivTip(nextD) });
     const narrow = W < 560, FW0 = !coming.length ? 0 : W >= 900 ? 128 : narrow ? 56 : 100;
     // panning back slides that area out to the right: the bars keep their width and more of them come into view
@@ -1300,6 +1319,194 @@
     if (hadFocus) svg.focus({ preventScroll: true });
   }
 
+  // ------------------------------------------------------------------ cross-section: sectors, breadth, fund contents
+  // The symbol against the rest of the market over the window chosen on the card (scripts/cross_section.py). Every
+  // block says why it is there, how to read it and what it is good for.
+  const fmtPts = v => isNum(v) ? fmtSigned(v * 100, 1) : "–";           // percentage points
+  const XS_LINES = [["RSP", "xs_br_equal", "--xs-equal"], ["IWM", "xs_br_small", "--xs-small"]];
+  // why it is there, how to read it, what it is good for; `more`: extra rows of [name, html] after "how to read"
+  const helpHtml = (key, a = [], more = []) => {
+    const row = k => [t("xs_" + k), esc(t(`${key}_${k}`, ...a))];
+    return `<dl class="ta-why">${[row("why"), row("read"), ...more, row("use")].map(([k, v]) => `<dt>${esc(k)}</dt><dd>${v}</dd>`).join("")}</dl>`;
+  };
+  const XS_PHASES = ["leading", "weakening", "improving", "lagging", "in_line"];
+  const xsWindow = st => { const X = st.data.cross_section; return st.xwin in X.windows ? st.xwin : X.window; };
+  const vsText = (who, v) => !isNum(v) ? null : Math.abs(v) < 0.0005 ? t("xs_level", who) : t("xs_vs", who, v > 0, Math.abs(v * 100).toFixed(1));
+  const etfName = r => `${tv("sec_", r.sector)} ${r.etf}`, gap = () => I18N.lang() === "zh" ? "" : " ";      // between two sentences
+
+  function crossSectionHtml(d) {
+    const X = d.cross_section, title = `<h3>${esc(t("t_xs"))}</h3>`;
+    if (!X || !X.available) return `<section class="ta-card ta-xs">${title}<p class="ta-small">${esc(t("unavailable"))}: ${esc(X?.reason ?? "")}</p></section>`;
+    const B = X.breadth;
+    return `<section class="ta-card ta-xs">
+      <div class="ta-xhead">${title}<div class="ta-seg ta-xwin" role="group" aria-label="${esc(t("xs_window"))}">${Object.keys(X.windows).map(w =>
+        `<button type="button" data-w="${esc(w)}">${esc(t("r_" + w))}</button>`).join("")}</div></div>
+      <p class="ta-small">${esc(t("xs_intro", kindOf(d)))}</p>
+      <dl class="ta-kv ta-xsum"></dl>
+      <div class="ta-xgrid"><div class="ta-xsec"></div>
+        <div class="ta-xbr"><h4>${esc(t("xs_br_head"))}</h4>${B.available ? '<div class="ta-readout"></div><div class="ta-chartbox"></div>'
+          : `<p class="ta-small">${esc(t("unavailable"))}: ${esc(B.reason)}</p>`}<div class="ta-xhelp"></div></div></div>
+      ${fundHtml(d)}</section>`;
+  }
+
+  // the parts of the card that follow the chosen window
+  function fillCrossSection(st) {
+    const X = st.data.cross_section, box = st.root.querySelector(".ta-xs");
+    if (!X?.available) return;
+    const w = xsWindow(st), etf = kindOf(st.data);
+    box.querySelectorAll(".ta-xwin button").forEach(b => { b.classList.toggle("on", b.dataset.w === w); b.setAttribute("aria-pressed", String(b.dataset.w === w)); });
+    box.querySelector(".ta-xsum").innerHTML = xsSummary(X, w, etf, reads(st.data, "reset"));
+    box.querySelector(".ta-xsec").innerHTML = sectorsHtml(X, w, etf);
+    box.querySelector(".ta-xhelp").innerHTML = helpHtml("xs_br", [t("xs_w_" + w), etf]);
+    drawBreadth(st);
+  }
+
+  // this run's reading from the top down: the market, its breadth, the sector, the symbol against its sector. Each line opens
+  // with what it says in words, the numbers behind it follow.
+  function xsSummary(X, w, etf, multiple) {
+    const { equal_weight: eq, small_cap: sc } = X.breadth, m = X.market, own = X.own_sector, span = t("xs_w_" + w);
+    const spy = eq["spy_return_" + w] ?? sc["spy_return_" + w], v200 = m.spy?.pct_vs_sma200, part = X.breadth["participation_" + w];
+    const row = (key, lead, bits) => {
+      const [first, ...rest] = [lead, ...bits].filter(Boolean);
+      return first ? `<dt>${esc(key)}</dt><dd><b>${esc(first)}</b>${rest.map(x => esc(t("xs_join") + x)).join("")}</dd>` : "";
+    };
+    const ratio = (name, b) => b.available && isNum(b["rel_return_" + w]) ? `${t(name)} ${vsText("SPY", b["rel_return_" + w])}`.replace("） ", "）") : null;
+    const top = row(t("xs_k_market"), isNum(spy) ? t("xs_ret", "SPY", span, fmtPct(spy, 1, true)) : null,
+      [isNum(v200) ? t("xs_vs200", v200 > 0, fmtPct(Math.abs(v200), 1)) : null,
+        m.vix ? t("xs_vix", fmtNum(m.vix.level, 1), isNum(m.vix.pctl_1y) ? fmtNum(m.vix.pctl_1y, 0) : "") : null]) +
+      row(t("xs_k_breadth"), part ? t("xs_part_" + part) : null, [ratio("xs_br_equal", eq), ratio("xs_br_small", sc)]);
+    const inside = insideRow(X, row);
+    if (!own) return top + row(t("xs_k_sector", etf), t(etf === "other" ? "xs_no_stocks" : etf && !X.fund.sectors.length ? "xs_no_weights" : "xs_no_sector", etf), []) + inside;
+    const rank = own["rank_" + w], prev = own[`rank_${w}_prev`], both = own["sector_vs_spy_" + w] && own["symbol_vs_sector_" + w];
+    return top + row(t("xs_k_sector", etf), etfName(own) + (isNum(rank) ? t("xs_comma") + t("xs_rank", rank, own.ranked) : ""),
+      [own.basis === "itself" ? t("xs_itself") : isNum(own.weight) ? t("xs_share", fmtPct(own.weight, 0)) : null,
+        isNum(rank) && isNum(prev) ? t("xs_moved", prev - rank, X.recent_bars) : null, vsText("SPY", own["rel_return_" + w]),
+        own["phase_" + w] ? t("xs_stage", tv("xs_phase_", own["phase_" + w])) : null]) +
+      row(t("xs_k_symbol", etf), both ? t(`xs_c_${own["sector_vs_spy_" + w]}_${own["symbol_vs_sector_" + w]}`, etf) : multiple ? t("xs_no_multiple") : null,
+        both ? [vsText(own.etf, own["symbol_rel_return_" + w]), vsText("SPY", X.symbol_vs_spy?.[w])] : []) + inside;
+  }
+  // an ETF from the inside: its largest holdings when they were given, else the sectors its weight sits in. Who moved it:
+  // both sides over the last sessions, and over 3 months the side the fund itself went
+  function insideRow(X, row) {
+    const F = X.fund, H = F?.holdings;
+    const moved = (side, w, span) => H[`${side}_${w}`].length ? t("xs_hold_" + side, span, H[`${side}_${w}`].join(t("sep")), isNum(H.weight)) : null;
+    if (H?.available && H.with_sma50) return row(t("xs_k_inside"), t("xs_in_holdings", H.above_sma50, H.with_sma50),
+      [...["lifted", "dragged"].map(side => moved(side, "20d", t("xs_days", X.recent_bars))),
+        H.fund_return_3m ? moved(H.fund_return_3m > 0 ? "lifted" : "dragged", "3m", t("xs_w_3m")) : null]);
+    return F?.sectors?.length > 1 && isNum(F.weight_above_sma50) ? row(t("xs_k_inside"), t("xs_in_sectors", fmtPct(F.weight_above_sma50, 0)), []) : "";
+  }
+
+  // the sector ETFs in the order of their rank; the bar is the return minus SPY's, from a zero line all rows share
+  function sectorsHtml(X, w, etf) {
+    const S = X.sectors, span = t("xs_w_" + w), k = X.recent_bars;
+    const help = helpHtml("xs_sec", [span, k, etf], [[t("xs_th_phase"), XS_PHASES.map(p =>
+      `<span class="ta-xph"><b>${esc(t("xs_phase_" + p))}</b> ${esc(t(`xs_phase_${p}_is`, +(X.flat * 100).toFixed(1)))}</span>`).join("")]]);
+    const head = `<h4>${esc(t("xs_sec_head", S.ranked, span))}</h4>`;
+    if (!S.available) return `${head}<p class="ta-small">${esc(t("unavailable"))}: ${esc(S.reason)}</p>${help}`;
+    const weights = new Map((X.fund?.sectors || []).filter(x => x.etf).map(x => [x.etf, x.weight]));
+    const rows = [...S.rows].sort((a, b) => (a["rank_" + w] ?? 99) - (b["rank_" + w] ?? 99)), rels = rows.map(r => r["rel_return_" + w] ?? 0);
+    const lo = Math.min(0, ...rels), hi = Math.max(0, ...rels), full = hi - lo || 1, pos = v => ((v - lo) / full * 100).toFixed(1);
+    const bar = v => `<span class="ta-xbar" aria-hidden="true">${isNum(v) ? `<i class="${v > 0 ? "up" : "dn"}" style="left:${pos(Math.min(0, v))}%;width:${(Math.abs(v) / full * 100).toFixed(1)}%"></i>` : ""}<u style="left:${pos(0)}%"></u></span>`;
+    const pct = v => `<td class="${pctCls(v)}">${esc(fmtPct(v, 1, true))}</td>`;
+    const body = rows.map(r => {
+      const rank = r["rank_" + w], up = isNum(rank) && isNum(r[`rank_${w}_prev`]) ? r[`rank_${w}_prev`] - rank : 0, rel = r["rel_return_" + w], mine = r.etf === X.own_sector?.etf;
+      const tip = t("xs_row_tip", etfName(r), span, fmtPct(r["return_" + w], 1, true), fmtPct(isNum(rel) ? r["return_" + w] - rel : null, 1, true), k, fmtPct(r.ratio_change_20d, 1, true));
+      return `<tr class="${mine ? "price" : ""}" title="${esc(tip)}"><td>${esc(rank ?? "–")} <span class="ta-xmove ${pctCls(up)}">${up ? (up > 0 ? "▲" : "▼") + Math.abs(up) : ""}</span></td>
+        <td class="l">${esc(tv("sec_", r.sector))} <span class="ta-sub">${esc(r.etf)}</span>${mine ? ` <span class="ta-xown">${esc(X.own_sector.basis === "itself" ? t("xs_own_itself") : t("xs_own", etf))}</span>` : ""}</td>
+        ${weights.size ? `<td>${esc(weights.has(r.etf) ? fmtPct(weights.get(r.etf), 1) : "–")}</td>` : ""}
+        <td class="ta-xb"><div>${bar(rel)}<span>${esc(fmtPts(rel))}</span></div></td><td class="l">${esc(tv("xs_phase_", r["phase_" + w]))}</td>${pct(r.pct_vs_sma50)}${pct(r.pct_vs_sma200)}</tr>`;
+    }).join("");
+    const F = X.fund, byWeight = weights.size > 1 && isNum(F.weight_above_sma50) ? gap() + t("xs_weights", fmtPct(F.weight_above_sma50, 0), fmtPct(F["weight_beating_spy_" + w], 0)) : "";
+    return `${head}<div class="ta-tablewrap"><table class="ta-table ta-xtab${weights.size ? " w" : ""}"><thead><tr><th>${esc(t("xs_th_rank"))}</th><th class="l">${esc(t("xs_th_sector"))}</th>
+      ${weights.size ? `<th>${esc(t("xs_th_weight"))}</th>` : ""}<th>${esc(t("xs_th_rel"))}</th><th class="l">${esc(t("xs_th_phase"))}</th><th>${esc(t("xs_th_50"))}</th><th>${esc(t("xs_th_200"))}</th></tr></thead>
+      <tbody>${body}</tbody></table></div><p class="ta-small">${esc(t("xs_counts", S.ranked, S["beating_spy_" + w], S.above_sma50, S.above_sma200) + byWeight)}</p>${help}`;
+  }
+
+  // an ETF: what to read differently from a stock, then its largest holdings: how many are above their averages, which ones
+  // moved the fund and when they report. Without a list to measure, why not.
+  function fundHtml(d) {
+    const X = d.cross_section, H = X.fund?.holdings, k = X.recent_bars, E = d.events?.holdings;
+    if (!H) return "";
+    const rules = [...(kindOf(d) === "etf" && !reads(d, "reset") ? ["reports"] : []), ...(d.meta.fund?.read || []).filter(rule => !FUND_WARNINGS.includes(rule))];
+    const wrap = body => `<div class="ta-xfund"><h4>${esc(t("fd_head"))}</h4>
+      <ul class="ta-list">${rules.map(rule => `<li>${ruleHtml(rule, [d.events?.horizon_days, !!E, H.code === "spread"])}</li>`).join("")}<li>${esc(t("fd_same"))}</li></ul>
+      <h4>${esc(t("xs_fund_head"))}</h4>${body}</div>`;
+    if (!H.available) return wrap(`<p class="ta-small">${esc(t("xs_none_" + H.code, H, fmtPct(H.weight, 0), fmtPct(H.usable, 0)))}</p>`);
+    const pct = v => `<td class="${pctCls(v)}">${esc(fmtPct(v, 1, true))}</td>`, names = xs => xs.join(t("sep")), due = new Map((E?.rows || []).map(r => [r.symbol, r]));
+    const report = r => r ? `<td title="${esc(t("hr_cell", r.date, r.trading_days_est, fmtPct(r.median_abs_move, 1), r.reactions_n))}">${r.within_horizon ? `<b>${esc(r.date.slice(5))}</b>` : esc(r.date.slice(5))}</td>` : "<td>–</td>";
+    const body = H.rows.map(r => `<tr><td class="l"><b>${esc(r.symbol)}</b></td><td>${esc(fmtPct(r.weight, 1))}</td>${pct(r.return_20d)}
+      <td class="${pctCls(r.contribution_20d)}">${esc(isNum(r.contribution_20d) ? fmtSigned(r.contribution_20d * 100, 2) : "–")}</td>${pct(r.return_3m)}${pct(r.pct_vs_sma50)}${pct(r.pct_vs_sma200)}${report(due.get(r.symbol))}</tr>`).join("");
+    const note = [t("xs_hold_sum", H.used, isNum(H.weight) ? fmtPct(H.weight, 0) : "", H.above_sma50, H.with_sma50, H.above_sma200, H.with_sma200),
+      ...reportTexts(E), t("xs_hold_src", H.source, names(Object.keys(H.missing)))].join(gap());
+    return wrap(`<div class="ta-xgrid"><div class="ta-tablewrap"><table class="ta-table ta-xtab"><thead><tr><th>${esc(t("xs_th_hold"))}</th><th>${esc(t("xs_th_weight"))}</th>
+      <th>${esc(t("xs_th_ret20", k))}</th><th>${esc(t("xs_th_add"))}</th><th>${esc(t("xs_th_ret3m"))}</th><th>${esc(t("xs_th_50"))}</th><th>${esc(t("xs_th_200"))}</th><th>${esc(t("xs_th_report"))}</th></tr></thead><tbody>${body}</tbody></table>
+      <p class="ta-small" title="${esc(Object.entries(H.missing).map(x => x.join(": ")).join("; "))}">${esc(note)}</p></div>${helpHtml("xs_fund")}</div>`);
+  }
+  // which holdings report inside the horizon, the one that could move the fund most, and those without a date
+  function reportTexts(E) {
+    if (!E) return [];
+    const n = E.horizon_days, inside = E.rows.filter(r => r.within_horizon), names = xs => xs.join(t("sep"));
+    const most = inside.filter(r => isNum(r.fund_effect)).sort((a, b) => b.fund_effect - a.fund_effect)[0];
+    return [inside.length ? t("hr_in", n, inside.length, names(inside.slice(0, 4).map(r => `${r.symbol} ${r.date.slice(5)}`)), E.within.weight ? fmtPct(E.within.weight, 0) : "") : t("hr_none", n, E.rows[0].symbol, E.rows[0].date),
+      ...(most ? [t("hr_effect", most.symbol, most.reactions_n, fmtPct(most.median_abs_move, 1), fmtPct(most.fund_effect, 1))] : []),
+      ...(E.no_date.length ? [t("hr_undated", names(E.no_date))] : [])];
+  }
+
+  // two drawings over one time axis: SPY with its 200-day SMA, and the breadth ETFs divided by SPY; the chosen window is shaded
+  function drawBreadth(st) {
+    const box = st.xbox, L = st.data.cross_section?.lines;
+    if (!box || !L.dates.length) return;
+    const W = Math.floor(box.clientWidth), n = L.dates.length;
+    if (!W) return;
+    const w = xsWindow(st), AX = W < 420 ? 46 : 54, PW = Math.max(80, W - AX), slot = PW / n, cx = i => slot * (i + 0.5);
+    const h = W < 560 ? 92 : 124, HT = 18, panels = [
+      { title: t("xs_br_spy", st.data.cross_section.market.spy?.price_basis === "dividend-adjusted"), series: [[L.spy_sma200, "--sma200"], [L.spy, "--text"]] },
+      { title: t("xs_br_ratio", L.dates[0]), series: XS_LINES.map(([k, , c]) => [L[k], c]), base: 100 }];
+    let y0 = 0, back = "", lines = "", text = "";
+    for (const p of panels) {
+      const vals = p.series.flatMap(([v]) => v).filter(isNum);
+      p.y0 = y0 + HT; y0 = p.y0 + h + 10;
+      if (!vals.length) continue;
+      let lo = Math.min(...vals), hi = Math.max(...vals);
+      const pad = (hi - lo) * 0.06 || 1;
+      lo -= pad; hi += pad;
+      const y = v => p.y0 + (hi - v) / (hi - lo) * h, ticks = niceTicks(lo, hi, 4), step = ticks.length > 1 ? ticks[1] - ticks[0] : 1;
+      for (const v of ticks) {
+        const yy = Math.round(y(v)) + 0.5;
+        back += `<line x1="0" x2="${PW}" y1="${yy}" y2="${yy}" stroke="${v === p.base ? "var(--faint)" : "var(--grid)"}"/>`;
+        text += `<text x="${PW + 6}" y="${yy + 4}">${tickLabel(v, step)}</text>`;
+      }
+      for (const [v, c] of p.series) {
+        let dd = "", pen = false;
+        v.forEach((x, i) => { if (!isNum(x)) { pen = false; return; } dd += `${pen ? "L" : "M"}${cx(i).toFixed(1)} ${y(x).toFixed(1)}`; pen = true; });
+        if (dd) lines += `<path d="${dd}" fill="none" stroke="var(${c})" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
+      }
+      text += `<text class="pt" x="0" y="${p.y0 - 6}">${esc(p.title)}</text>`;
+    }
+    const bottom = y0 - 10, top = panels[0].y0, x0 = cx(Math.max(0, n - 1 - st.data.cross_section.windows[w]));
+    const [timeGrid, axis] = timeAxis(L.dates.map(d => ({ d })), cx, PW, top, bottom, "daily");
+    const shade = panels.map(p => `<rect x="${x0}" y="${p.y0}" width="${cx(n - 1) - x0}" height="${h}" fill="var(--xs-window)"/>`).join("");
+    box.innerHTML = `<svg width="${W}" height="${bottom + 22}" viewBox="0 0 ${W} ${bottom + 22}" role="img" aria-label="${esc(t("xs_br_aria"))}">
+      ${shade}${timeGrid}${back}${lines}${text}<text x="${PW}" y="${top - 6}" text-anchor="end">${esc(t("xs_br_shade", t("xs_w_" + w)))}</text>${axis}
+      <line class="xh" x1="0" x2="0" y1="${top}" y2="${bottom}" visibility="hidden"/><rect class="hit" x="0" y="${top}" width="${PW}" height="${bottom - top}" fill="transparent"/></svg>`;
+    const svg = box.querySelector("svg"), xh = svg.querySelector(".xh"), readout = st.root.querySelector(".ta-xs .ta-readout");
+    const show = i => {
+      const item = (c, name, v, d) => `<span><span class="sw" style="background:var(${c})"></span>${esc(name)} <b>${esc(isNum(v) ? v.toFixed(d) : "–")}</b></span>`;
+      readout.innerHTML = `<span><b>${esc(L.dates[i])}</b></span>${item("--text", "SPY", L.spy[i], 2)}${item("--sma200", "SMA200", L.spy_sma200[i], 2)}` +
+        XS_LINES.map(([k, name, c]) => L[k].some(isNum) ? item(c, t(name), L[k][i], 1) : "").join("");
+    };
+    const hit = svg.querySelector(".hit");
+    const move = e => {
+      const i = Math.max(0, Math.min(n - 1, Math.floor((e.clientX - svg.getBoundingClientRect().left) / slot)));
+      xh.setAttribute("x1", cx(i)); xh.setAttribute("x2", cx(i)); xh.setAttribute("visibility", "visible");
+      show(i);
+    };
+    hit.addEventListener("pointermove", move);
+    hit.addEventListener("pointerdown", move);
+    hit.addEventListener("pointerleave", () => { xh.setAttribute("visibility", "hidden"); show(n - 1); });
+    show(n - 1);
+  }
+
   // ------------------------------------------------------------------ public
   function render(root, data) {
     const st = root._ta || (root._ta = { vis: loadVis(), userTf: null, hover: null, id: "ta" + (++uid) });
@@ -1329,6 +1536,7 @@
           <p class="ta-note">${esc(t("approx"))}${vp.available && vp.lookback_bars ? " " + esc(t("vp_window", vp.lookback_bars, vp.window_start ?? "")) : ""}</p>
           <p class="ta-note">${esc(t("kb_hint"))}</p>
         </section>
+        ${crossSectionHtml(data)}
         ${patternCardHtml(st, "pa", data)}
         ${patternCardHtml(st, "cs", data)}
         <aside class="ta-side">${regimeHtml(data.regime)}${conflictsHtml(data.conflicts)}${signalsHtml(data.signals)}</aside>
@@ -1339,6 +1547,9 @@
     st.pboxes = {};
     st.geoms = {};
     for (const kind of ["pa", "cs"]) st.pboxes[kind] = root.querySelector(`.ta-${kind} .ta-chartbox`);
+    st.xbox = root.querySelector(".ta-xs .ta-chartbox");
+    root.querySelectorAll(".ta-xwin button").forEach(b => b.addEventListener("click", () => { st.xwin = b.dataset.w; fillCrossSection(st); }));
+    fillCrossSection(st);
     const redraw = () => {
       draw(st, Math.floor(st.box.clientWidth));
       for (const kind of ["pa", "cs"]) drawPattern(st, kind);
@@ -1448,11 +1659,11 @@
     // a height-only change on a touch screen outside full screen is the browser toolbar showing or hiding
     // during a scroll: redrawing then would make the page jump
     const coarse = global.matchMedia?.("(pointer: coarse)").matches;
-    const boxes = [st.box, ...Object.values(st.pboxes).filter(Boolean)];
+    const boxes = [st.box, ...Object.values(st.pboxes), st.xbox].filter(Boolean);
     const onSize = force => {
       const w = boxes.map(b => Math.floor(b.clientWidth)).join(","), h = global.innerHeight;
       const newH = h !== height && (!coarse || global.document.fullscreenElement);
-      if (st.box.clientWidth && (force === true || w !== width || newH)) { width = w; height = h; redraw(); }
+      if (st.box.clientWidth && (force === true || w !== width || newH)) { width = w; height = h; redraw(); drawBreadth(st); }
     };
     if (global.ResizeObserver) { st.ro = new ResizeObserver(onSize); boxes.forEach(b => st.ro.observe(b)); }
     if (!st.onWin) { st.onWin = () => st.onSize && st.onSize(); global.addEventListener("resize", st.onWin); }
